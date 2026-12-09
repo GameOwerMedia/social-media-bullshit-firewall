@@ -22,6 +22,7 @@ Source: https://github.com/GameOwerMedia/ai-influencer-bullshit-firewall (same a
 | README video block: animated preview linking to the MP4 files, poster frame | README "Watch the video", `assets/video/` | `README.md`, `assets/video/` |
 | stdio MCP server with an optional SDK, stdout reserved for JSON-RPC | `scripts/aibf_mcp.py` | `scripts/smbf_mcp.py` |
 | AGENTS.md and SKILL.md layout, .claude-plugin files, CITATION.cff, offline tests with isolated state | repository root, `tests/conftest.py` | same places |
+| Contributing guide and Code of Conduct (Contributor Covenant 2.1 summary) | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (adapted) |
 
 **Deviation from AIBF in the stealth path.** AIBF calls `StealthyFetcher.fetch(..., solve_cloudflare=True)`, which
 solves Cloudflare/Turnstile challenges. SMBF sets `solve_cloudflare=False`: solving a human check is a bypass, and
