@@ -1,0 +1,11 @@
+# Python packages for the video teardown (vendored rea-video). Install into the SMBF venv, never into another agent's environment:
+#   <venv>/bin/python -m pip install -r requirements-teardown.txt   (Windows: <venv>\Scripts\python.exe)
+# Versions that were tested (2026-12-09): numpy 2.5.5, opencv-python-headless 4.14.x, Pillow 13.0.0, PyYAML 6.0.4,
+# onnxruntime 1.32.0, videomd 1.2.0, rapidocr 3.10.1. Models are not downloaded by the module: see docs/video-teardown.md.
+numpy>=1.24,<3
+opencv-python-headless>=4.8,<5
+Pillow>=9.0
+PyYAML>=6.0
+videomd>=1.2
+onnxruntime>=1.16
+rapidocr>=3.4,<4

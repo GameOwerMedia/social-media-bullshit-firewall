@@ -1,0 +1,20 @@
+{
+  "claim": "Unemployment in Northbridge rose to 12% in November.",
+  "sources": [
+    {
+      "url": "https://stats.example.org/northbridge/2026-11?utm_source=x",
+      "publisher": "Northbridge Statistics Office",
+      "text_file": "office.txt"
+    },
+    {
+      "url": "https://news-a.example.com/northbridge-jobs",
+      "publisher": "News A",
+      "text_file": "wire_a.txt"
+    },
+    {
+      "url": "https://news-b.example.net/jobs-northbridge",
+      "publisher": "News B",
+      "text_file": "wire_b.txt"
+    }
+  ]
+}

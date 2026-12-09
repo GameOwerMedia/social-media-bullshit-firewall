@@ -1,0 +1,4 @@
+% IANA WHOIS server
+refer:        whois.nic.example
+
+domain:       EXAMPLE

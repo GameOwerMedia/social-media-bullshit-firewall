@@ -1,0 +1,12 @@
+{
+ "parts": {
+  "comments": {
+   "risk": 0.95,
+   "reason": "botnet"
+  },
+  "ai_content": {
+   "risk": 0.05,
+   "reason": "-"
+  }
+ }
+}

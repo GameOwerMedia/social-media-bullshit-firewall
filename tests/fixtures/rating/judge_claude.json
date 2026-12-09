@@ -1,0 +1,12 @@
+{
+ "parts": {
+  "comments": {
+   "risk": 0.45,
+   "reason": "three identical promo comments"
+  },
+  "ai_content": {
+   "risk": 0.1,
+   "reason": "plain"
+  }
+ }
+}

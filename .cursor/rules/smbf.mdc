@@ -1,0 +1,8 @@
+---
+description: Fact-check a social media post or link with SMBF (claims, sources, AI signals, bots, coordination). Use when the user pastes a post or asks if it is true, a bot or coordinated.
+alwaysApply: false
+---
+
+Read `AGENTS.md` at the repository root and follow it. The full workflow is
+`skills/social-media-bullshit-firewall/SKILL.md`. Public data only; opinions are labelled, never called false;
+AI-generation signals are evidence, never a verdict; a double check by two judges counts only when the report says VERIFIED.

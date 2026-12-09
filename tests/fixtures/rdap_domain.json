@@ -1,0 +1,55 @@
+{
+  "objectClassName": "domain",
+  "ldhName": "EXAMPLE.COM",
+  "status": [
+    "active"
+  ],
+  "events": [
+    {
+      "eventAction": "registration",
+      "eventDate": "2026-11-30T10:00:00Z"
+    },
+    {
+      "eventAction": "expiration",
+      "eventDate": "2027-11-30T10:00:00Z"
+    },
+    {
+      "eventAction": "last changed",
+      "eventDate": "2026-12-01T08:00:00Z"
+    }
+  ],
+  "entities": [
+    {
+      "objectClassName": "entity",
+      "roles": [
+        "registrar"
+      ],
+      "handle": "9999",
+      "vcardArray": [
+        "vcard",
+        [
+          [
+            "version",
+            {},
+            "text",
+            "4.0"
+          ],
+          [
+            "fn",
+            {},
+            "text",
+            "Fictional Registrar Ltd"
+          ]
+        ]
+      ]
+    }
+  ],
+  "nameservers": [
+    {
+      "ldhName": "NS1.FICTIONAL-DNS.EXAMPLE"
+    },
+    {
+      "ldhName": "NS2.FICTIONAL-DNS.EXAMPLE"
+    }
+  ]
+}

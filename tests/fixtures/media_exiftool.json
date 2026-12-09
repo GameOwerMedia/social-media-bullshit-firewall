@@ -1,0 +1,14 @@
+[
+  {
+    "SourceFile": "flood-photo.jpg",
+    "System:FileSize": "182 kB",
+    "File:FileType": "JPEG",
+    "File:ImageWidth": 1024,
+    "File:ImageHeight": 768,
+    "IFD0:Make": "FictionalCam",
+    "IFD0:Model": "FC-1",
+    "IFD0:Software": "Fictional Image Synth 2.0",
+    "ExifIFD:DateTimeOriginal": "2026:12:01 08:15:00",
+    "XMP-xmp:CreatorTool": "Fictional Image Synth 2.0"
+  }
+]

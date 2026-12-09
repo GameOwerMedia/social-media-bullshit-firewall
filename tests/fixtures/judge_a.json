@@ -1,0 +1,15 @@
+{
+  "claims": [
+    {
+      "id": "C1",
+      "verdict": "FALSE",
+      "reason": "archive photo"
+    },
+    {
+      "id": "C2",
+      "verdict": "MIXED",
+      "reason": "youth rate"
+    }
+  ],
+  "bullshit_level": 800
+}

@@ -1,0 +1,186 @@
+import json
+from pathlib import Path
+
+import smbf_ingest as I
+import smbf_stealth as ST
+from helpers import FakeWeb, allow_all
+
+PUBLIC = lambda host, port: [(2, 1, 6, "", ("93.184.216.34", 0))]
+FX = Path(__file__).parent / "fixtures"
+POST = "https://example.com/post/1"
+LOGIN = (FX / "page_login.html").read_text(encoding="utf-8")
+
+
+class Page:
+    def __init__(self, url, html, status=200, headers=None):
+        self.url, self.html_content, self.status, self.headers = url, html, status, headers or {}
+
+
+class FakeStealthy:
+    calls = []
+    fail = False
+    final = None
+
+    @classmethod
+    def fetch(cls, url, **kw):
+        cls.calls.append(kw)
+        if cls.fail:
+            raise RuntimeError("browser missing")
+        return Page(cls.final or url, "<html><body>Fictional page.</body></html>")
+
+
+class FakeFetcher:
+    pages = {}
+
+    @classmethod
+    def get(cls, url, **kw):
+        cls.last = kw
+        return cls.pages[url]
+
+
+def setup_function(_):
+    FakeStealthy.calls, FakeStealthy.fail, FakeStealthy.final = [], False, None
+
+
+def test_stealth_is_opt_in_only(monkeypatch):
+    assert ST.stealth_enabled() is False and ST.stealth_enabled(False) is False
+    assert ST.stealth_enabled(True) is True
+    monkeypatch.setenv("SMBF_STEALTH", "1")
+    assert ST.stealth_enabled() is True
+    monkeypatch.setenv("SMBF_STEALTH", "0")
+    assert ST.stealth_enabled() is False
+
+
+def test_browser_tier_never_solves_captcha_or_reuses_cookies():
+    r = ST.worker_fetch(POST, stealthy_cls=FakeStealthy, resolver=PUBLIC)
+    assert r["ok"] and r["tier"] == "browser" and "StealthyFetcher" in r["backend"]
+    kw = FakeStealthy.calls[0]
+    assert kw["headless"] is True and kw["solve_cloudflare"] is False
+    assert kw["hide_canvas"] is True and kw["block_webrtc"] is True
+    assert r["solve_cloudflare"] is False and r["cookies_reused"] is False
+    assert not any("cookie" in k.lower() and kw[k] for k in kw)
+
+
+def test_falls_back_to_the_tls_impersonating_client():
+    FakeStealthy.fail = True
+    FakeFetcher.pages = {POST: Page(POST, "<html>plain</html>")}
+    r = ST.worker_fetch(POST, stealthy_cls=FakeStealthy, fetcher_cls=FakeFetcher, resolver=PUBLIC)
+    assert r["ok"] and r["tier"] == "impersonate" and "curl_cffi" in r["backend"]
+    assert FakeFetcher.last["impersonate"] == "chrome" and FakeFetcher.last["stealthy_headers"] is True
+    assert any("browser tier failed" in n for n in r["notes"])
+
+
+def test_both_tiers_failing_is_an_error_not_a_crash():
+    FakeStealthy.fail = True
+
+    class Boom:
+        @classmethod
+        def get(cls, url, **kw):
+            raise OSError("down")
+    r = ST.worker_fetch(POST, stealthy_cls=FakeStealthy, fetcher_cls=Boom, resolver=PUBLIC)
+    assert r["ok"] is False and "browser tier failed" in r["error"]
+
+
+def test_private_targets_and_private_redirects_are_refused():
+    private = lambda host, port: [(2, 1, 6, "", ("10.0.0.5", 0))]
+    assert ST.worker_fetch("http://127.0.0.1/x", stealthy_cls=FakeStealthy)["ok"] is False
+    assert ST.worker_fetch(POST, stealthy_cls=FakeStealthy, resolver=private)["ok"] is False
+    FakeStealthy.final = "http://169.254.169.254/latest"
+    assert ST.worker_fetch(POST, stealthy_cls=FakeStealthy, resolver=PUBLIC)["ok"] is False
+    FakeStealthy.fail = True
+    FakeFetcher.pages = {POST: Page(POST, "", 302, {"location": "http://192.168.1.1/admin"})}
+    assert ST.worker_fetch(POST, stealthy_cls=FakeStealthy, fetcher_cls=FakeFetcher, resolver=PUBLIC)["ok"] is False
+
+
+def test_route_guard_aborts_private_and_non_http_requests():
+    class Req:
+        def __init__(self, url):
+            self.url = url
+
+    class Route:
+        def __init__(self, url):
+            self.request, self.done = Req(url), None
+
+        def continue_(self):
+            self.done = "continue"
+
+        def abort(self):
+            self.done = "abort"
+    guard = ST.make_route_guard(lambda host, port: [(2, 1, 6, "", ("93.184.216.34" if host == "example.com" else "10.1.1.1", 0))])
+    for url, want in (("https://example.com/a.js", "continue"), ("http://intranet.example.org/x", "abort"),
+                      ("ftp://example.com/x", "abort"), ("http://127.0.0.1/", "abort")):
+        r = Route(url)
+        guard(r)
+        assert r.done == want, url
+
+
+def test_parent_runs_the_worker_in_the_scrapling_interpreter(monkeypatch, tmp_path):
+    py = tmp_path / "python.exe"
+    py.write_text("")
+    monkeypatch.setenv("SMBF_STEALTH_PYTHON", str(py))
+    seen = {}
+
+    def runner(cmd, timeout, env):
+        seen["cmd"] = cmd
+        return 0, "noise\n" + (FX / "stealth_worker_ok.json").read_text(encoding="utf-8").replace("\n", " ") + "\n", ""
+    r = ST.fetch_stealth(POST, runner=runner)
+    assert r["ok"] and seen["cmd"][0] == str(py) and seen["cmd"][-2:] == ["--worker", POST]
+
+
+def test_unavailable_backend_is_reported(monkeypatch, tmp_path):
+    monkeypatch.setenv("SMBF_STEALTH_PYTHON", str(tmp_path / "nope.exe"))
+    ok, why = ST.availability()
+    assert ok is False and "SMBF_STEALTH_PYTHON" in why
+    assert ST.fetch_stealth(POST)["ok"] is False
+
+
+# --- through the ingest path -------------------------------------------------
+
+def _ok_fetcher(url):
+    return {"ok": True, "status": 200, "final_url": url, "html": "<html><body><p>Fictional stealth text.</p></body></html>",
+            "backend": ST.BACKEND_BROWSER, "tier": "browser", "notes": []}
+
+
+def test_ingest_with_stealth_says_on_and_names_the_backend():
+    web = FakeWeb({})
+    r = I.ingest(url=POST, stealth=True, stealth_fetcher=_ok_fetcher, opener=web, host_check=allow_all)
+    assert r["status"] == "OK" and r["stealth"] is True and "Fictional stealth text" in r["text"]
+    assert web.calls == []  # the plain request was not needed
+    info = I.fetch_info(r)
+    assert info["stealth"] is True and info["backend"] == ST.BACKEND_BROWSER and info["tier"] == "browser"
+    assert any("stealth: on" in n and "no login" in n for n in r["notes"])
+
+
+def test_stealth_never_passes_a_wall():
+    wall = lambda url: {**_ok_fetcher(url), "html": LOGIN}
+    r = I.ingest(url=POST, stealth=True, stealth_fetcher=wall, host_check=allow_all)
+    assert r["status"] == "BLOCKED_BY_SITE" and r["stealth"] is True
+    assert "never passes a login, paywall or CAPTCHA" in r["note"]
+
+
+def test_stealth_wall_by_status_is_blocked():
+    wall = lambda url: {**_ok_fetcher(url), "status": 403, "html": "<html>denied</html>"}
+    assert I.ingest(url=POST, stealth=True, stealth_fetcher=wall, host_check=allow_all)["status"] == "BLOCKED_BY_SITE"
+
+
+def test_unavailable_stealth_falls_back_to_plain_and_says_so():
+    web = FakeWeb({POST: (200, {"content-type": "text/plain"}, "Plain fictional text.")})
+    r = I.ingest(url=POST, stealth=True, stealth_fetcher=lambda u: {"ok": False, "error": "no interpreter"}, opener=web, host_check=allow_all)
+    assert r["status"] == "OK" and r["stealth"] is False and r["stealth_requested"] is True
+    info = I.fetch_info(r)
+    assert info["stealth"] is False and "unavailable" in info["fallback"]
+    assert any("could not run" in n for n in r["notes"])
+
+
+def test_stealth_that_ends_on_a_private_host_is_refused():
+    r = I.ingest(url=POST, stealth=True, stealth_fetcher=lambda u: {**_ok_fetcher(u), "final_url": "http://10.0.0.1/x"},
+                 host_check=lambda h: (False, "private") if h == "10.0.0.1" else (True, ""))
+    assert r["status"] == "REFUSED"
+
+
+def test_without_the_flag_stealth_is_never_touched():
+    def boom(url):
+        raise AssertionError("stealth backend must not run without opt-in")
+    web = FakeWeb({POST: (200, {"content-type": "text/plain"}, "Plain fictional text.")})
+    r = I.ingest(url=POST, stealth_fetcher=boom, opener=web, host_check=allow_all)
+    assert r["status"] == "OK" and I.fetch_info(r)["stealth"] is False and "http (urllib" in I.fetch_info(r)["backend"]

@@ -1,0 +1,182 @@
+{
+  "schema_version": "smbf.report/1",
+  "subject": {
+    "url": "https://x.com/fictional_account/status/1000000000000000001",
+    "platform": "x",
+    "type": "post",
+    "author_handle": "fictional_account",
+    "published": "2026-12-01",
+    "retrieved": "2026-12-09",
+    "language": "en",
+    "title": "Fictional post about a flooded bridge"
+  },
+  "claims": [
+    {
+      "id": "C1",
+      "text": "This photo shows the Northbridge bridge flooded yesterday.",
+      "quote": "Northbridge bridge flooded yesterday",
+      "location": "post text, sentence 1",
+      "claim_type": "FACT",
+      "centrality": 3,
+      "verdict": "FALSE",
+      "confidence": "HIGH",
+      "rationale": "The same photo was published in 2019 by the city archive; it shows an older flood.",
+      "evidence": [
+        {
+          "url": "https://archive.example.net/photos/2019/flood-0042",
+          "source_type": "PRIMARY",
+          "stance": "REFUTES",
+          "accessed": "2026-12-09",
+          "publisher": "Northbridge City Archive (fictional)"
+        }
+      ],
+      "checks": {
+        "media": {
+          "status": "FAIL",
+          "note": "reverse image search: first seen in 2019"
+        }
+      },
+      "manipulation": [
+        "RECYCLED_MEDIA"
+      ]
+    },
+    {
+      "id": "C2",
+      "text": "Unemployment in Northbridge rose to 12% in November.",
+      "claim_type": "FACT",
+      "centrality": 1,
+      "verdict": "MIXED",
+      "confidence": "MEDIUM",
+      "rationale": "The statistics office reports 12% for youth unemployment; the overall rate is 6.1%.",
+      "evidence": [
+        {
+          "url": "https://stats.example.org/northbridge/2026-11",
+          "source_type": "PRIMARY",
+          "stance": "CONTEXT",
+          "accessed": "2026-12-09",
+          "publisher": "Northbridge Statistics Office (fictional)"
+        }
+      ],
+      "manipulation": [
+        "MISLEADING_BASELINE"
+      ]
+    },
+    {
+      "id": "C3",
+      "text": "The mayor is the worst mayor this city ever had.",
+      "claim_type": "OPINION",
+      "centrality": 1,
+      "verdict": "NOT_A_CLAIM",
+      "rationale": "An evaluation: labelled as an opinion, not judged."
+    },
+    {
+      "id": "C4",
+      "text": "The bridge will collapse next year.",
+      "claim_type": "PREDICTION",
+      "centrality": 1,
+      "verdict": "NOT_A_CLAIM",
+      "rationale": "About the future; its premise (the bridge's condition) would be its own FACT claim."
+    }
+  ],
+  "ai_signals": [
+    {
+      "signal": "stock LLM phrasing",
+      "modality": "text",
+      "confidence": 0.3,
+      "evidence": [
+        "delve into"
+      ],
+      "tool": "smbf heuristic",
+      "note": "heuristic: evidence with a confidence, not a verdict"
+    },
+    {
+      "signal": "no C2PA manifest",
+      "modality": "media",
+      "confidence": 0.2,
+      "evidence": [
+        "c2patool: no Content Credentials in flood-photo.jpg"
+      ],
+      "tool": "c2patool",
+      "note": "weak: most real photos have none either; corroboration only"
+    },
+    {
+      "signal": "visual artifacts (agent review)",
+      "modality": "media",
+      "confidence": 0.5,
+      "evidence": [
+        "warped railing near the left pier",
+        "garbled sign text"
+      ],
+      "tool": "agent review",
+      "note": "an agent's visual reading: evidence with a confidence, not a verdict"
+    }
+  ],
+  "account_signals": [
+    {
+      "kind": "COPYPASTA",
+      "confidence": 0.8,
+      "evidence": [
+        "near-identical text from 3 accounts"
+      ],
+      "members": [
+        "x:@acct_one:1",
+        "x:@acct_two:2",
+        "x:@acct_three:3"
+      ]
+    }
+  ],
+  "coordination": [
+    {
+      "kind": "COORDINATED_TEXT",
+      "confidence": 0.6,
+      "members": [
+        "x:@acct_one:1",
+        "x:@acct_two:2",
+        "x:@acct_three:3"
+      ],
+      "evidence": [
+        "3 accounts posted near-identical text within 0.5 h"
+      ]
+    }
+  ],
+  "domains": [
+    {
+      "domain": "example.com",
+      "host": "example.com",
+      "rdap": {
+        "registrar": "Fictional Registrar Ltd",
+        "registered": "2026-11-30T10:00:00Z"
+      },
+      "hosting": [
+        {
+          "ip": "192.0.2.10",
+          "asn": "AS64500",
+          "network": "FICTIONAL-NET"
+        }
+      ],
+      "flags": [
+        "domain registered 9 days ago"
+      ]
+    }
+  ],
+  "handles": [],
+  "red_flags": [],
+  "limitations": [
+    "Fictional example: every name, account, address and number is invented."
+  ],
+  "needs_human": false,
+  "fetch": {
+    "stealth": false,
+    "backend": "http (urllib, one plain GET, no cookies)",
+    "source": "fetched"
+  },
+  "media": [
+    {
+      "file": "flood-photo.jpg",
+      "kind": "image",
+      "exif_status": "OK",
+      "c2pa": "NO_MANIFEST",
+      "notes": []
+    }
+  ]
+}

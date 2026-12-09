@@ -1,0 +1,9 @@
+{
+  "handle": "local_reporter",
+  "posts_per_day": 4,
+  "account_age_days": 2400,
+  "posts": 9000,
+  "followers": 5200,
+  "following": 800,
+  "default_avatar": false
+}

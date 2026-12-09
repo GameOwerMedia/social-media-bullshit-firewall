@@ -1,0 +1,512 @@
+{
+ "schema": "rea_video.breakdown.v1",
+ "tool": {
+  "name": "rea-video",
+  "version": "0.1.0"
+ },
+ "lang": "en",
+ "source": {
+  "path": "smbf-trailer-1080p.mp4",
+  "filename": "smbf-trailer-1080p.mp4",
+  "sha256_head": "292abee211ba54c1f8b70f851bdecbf03eb9198531eba998efa45513f3d94960",
+  "width": 1920,
+  "height": 1080,
+  "fps": 60.0,
+  "duration": 43.2,
+  "vcodec": "h264",
+  "aspect_ratio": "16:9",
+  "has_audio": true,
+  "rotation": 0
+ },
+ "provenance": {
+  "container": "mov,mp4,m4a,3gp,3g2,mj2",
+  "encoder": "Lavf61.7.103",
+  "handlers": [
+   "SoundHandler",
+   "VideoHandler"
+  ],
+  "creation_time": "",
+  "aigc": null,
+  "hints": {},
+  "evidence": []
+ },
+ "summary": {
+  "duration": 43.2,
+  "shots": 23,
+  "verdict": "Mixed production: live action or AI, to confirm 67% + code / template render 22% + 3D render 12%; overlays: styled text, text labels, static graphics, subtitles, title (composited in code / an editor); audio: voice + music 139.7BPM (AI-generated music) + 2 sound effects; packaging: 85 subtitle lines, styled text ×8, text labels ×172, 1 sound effects land on text / sticker pops",
+  "production_mix": [
+   {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "seconds": 28.8,
+    "ratio": 0.6667
+   },
+   {
+    "label": "code_render",
+    "label_zh": "code / template render",
+    "seconds": 9.33,
+    "ratio": 0.216
+   },
+   {
+    "label": "cg_3d",
+    "label_zh": "3D render",
+    "seconds": 5.07,
+    "ratio": 0.1173
+   }
+  ],
+  "overlay_kinds": [
+   "huazi",
+   "label",
+   "static_graphic",
+   "subtitle",
+   "title"
+  ],
+  "confidence": 0.474,
+  "transitions": {
+   "blur": 5,
+   "cut": 7,
+   "fade": 1,
+   "flash": 2,
+   "slide": 2,
+   "spin": 1,
+   "start": 1,
+   "whip": 1,
+   "wipe": 3
+  }
+ },
+ "audio": {
+  "has_audio": true,
+  "tempo_bpm": 139.7,
+  "cuts_on_onset_ratio": 0.909,
+  "cuts_on_beat_ratio": 0.273,
+  "cuts_on_beat_chance": 0.285,
+  "beat_synced_edit": false,
+  "voice": {
+   "present": true,
+   "style": "singing"
+  },
+  "sfx": {
+   "events": [
+    1,
+    2
+   ]
+  }
+ },
+ "sound_sources": {
+  "music": {
+   "leaning": "ai_generated",
+   "probs": {
+    "ai_generated": 0.52
+   }
+  }
+ },
+ "packaging": {
+  "text_cues": [
+   {
+    "t0": 0.5,
+    "t1": 2.0,
+    "text": "WAIT TILL THE END",
+    "kind": "label"
+   },
+   {
+    "t0": 1.0,
+    "t1": 2.0,
+    "text": "you won't believe this",
+    "kind": "huazi"
+   },
+   {
+    "t0": 10.0,
+    "t1": 11.0,
+    "text": "@fictional.handle",
+    "kind": "label"
+   },
+   {
+    "t0": 41.5,
+    "t1": 43.0,
+    "text": "FOLLOW FOR MORE",
+    "kind": "subtitle"
+   }
+  ],
+  "counts": {
+   "text": {
+    "label": 3,
+    "subtitle": 1
+   },
+   "stickers": 0
+  }
+ },
+ "shots": [
+  {
+   "index": 1,
+   "start": 0.0,
+   "end": 1.217,
+   "duration": 1.217,
+   "transition_in": "start",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.7,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "smooth_move"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "label"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_001_first.jpg",
+    "last_frame": "shots/shot_001_last.jpg"
+   }
+  },
+  {
+   "index": 2,
+   "start": 1.217,
+   "end": 2.45,
+   "duration": 1.233,
+   "transition_in": "cut",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.614,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "smooth_move"
+   },
+   "layers": [
+    {
+     "kind": "label"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "huazi"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_002_first.jpg",
+    "last_frame": "shots/shot_002_last.jpg"
+   }
+  },
+  {
+   "index": 3,
+   "start": 2.45,
+   "end": 3.783,
+   "duration": 1.333,
+   "transition_in": "cut",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.5,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static_with_subject_motion"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "label"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_003_first.jpg",
+    "last_frame": "shots/shot_003_last.jpg"
+   }
+  },
+  {
+   "index": 4,
+   "start": 3.783,
+   "end": 6.517,
+   "duration": 2.733,
+   "transition_in": "flash",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.362,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_004_first.jpg",
+    "last_frame": "shots/shot_004_last.jpg"
+   }
+  },
+  {
+   "index": 5,
+   "start": 6.517,
+   "end": 8.4,
+   "duration": 1.883,
+   "transition_in": "spin",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.301,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "smooth_move"
+   },
+   "layers": [
+    {
+     "kind": "label"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_005_first.jpg",
+    "last_frame": "shots/shot_005_last.jpg"
+   }
+  },
+  {
+   "index": 6,
+   "start": 8.4,
+   "end": 10.317,
+   "duration": 1.917,
+   "transition_in": "wipe",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.549,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_006_first.jpg",
+    "last_frame": "shots/shot_006_last.jpg"
+   }
+  },
+  {
+   "index": 7,
+   "start": 10.317,
+   "end": 11.833,
+   "duration": 1.517,
+   "transition_in": "slide",
+   "base": {
+    "label": "cg_3d",
+    "label_zh": "3D render",
+    "confidence": 0.437,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "label"
+    },
+    {
+     "kind": "subtitle"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_007_first.jpg",
+    "last_frame": "shots/shot_007_last.jpg"
+   }
+  },
+  {
+   "index": 8,
+   "start": 11.833,
+   "end": 13.5,
+   "duration": 1.667,
+   "transition_in": "wipe",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.548,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_008_first.jpg",
+    "last_frame": "shots/shot_008_last.jpg"
+   }
+  },
+  {
+   "index": 9,
+   "start": 13.5,
+   "end": 15.183,
+   "duration": 1.683,
+   "transition_in": "cut",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.547,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_009_first.jpg",
+    "last_frame": "shots/shot_009_last.jpg"
+   }
+  },
+  {
+   "index": 10,
+   "start": 15.183,
+   "end": 16.933,
+   "duration": 1.75,
+   "transition_in": "cut",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.338,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "label"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_010_first.jpg",
+    "last_frame": "shots/shot_010_last.jpg"
+   }
+  },
+  {
+   "index": 11,
+   "start": 16.933,
+   "end": 18.6,
+   "duration": 1.667,
+   "transition_in": "blur",
+   "base": {
+    "label": "ai_video",
+    "label_zh": "AI-generated video",
+    "confidence": 0.356,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "smooth_move"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "label"
+    },
+    {
+     "kind": "subtitle"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_011_first.jpg",
+    "last_frame": "shots/shot_011_last.jpg"
+   }
+  },
+  {
+   "index": 12,
+   "start": 18.6,
+   "end": 20.533,
+   "duration": 1.933,
+   "transition_in": "wipe",
+   "base": {
+    "label": "cg_3d",
+    "label_zh": "3D render",
+    "confidence": 0.328,
+    "decided_by": "deterministic"
+   },
+   "features": {
+    "camera": "static"
+   },
+   "layers": [
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "subtitle"
+    },
+    {
+     "kind": "label"
+    }
+   ],
+   "assets": {
+    "first_frame": "shots/shot_012_first.jpg",
+    "last_frame": "shots/shot_012_last.jpg"
+   }
+  }
+ ]
+}

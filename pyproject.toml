@@ -1,0 +1,38 @@
+# Test configuration and optional packaging.
+# The engine is the scripts in skills/social-media-bullshit-firewall/scripts and has no required dependencies.
+# Packaging is only needed for "pip install smbf[mcp]" (the MCP server).
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smbf"
+version = "0.1.0"
+description = "Social Media Bullshit Firewall: read-only fact-checking skill for any AI agent."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["agent-skills", "mcp", "fact-checking", "social-media", "osint"]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+media = ["rapidocr", "faster-whisper"]
+stealth = ["scrapling[fetchers]"]  # install in its own venv, see docs/osint-tools.md
+# Video teardown (vendored rea-video): install into the SMBF venv, not the system Python; see docs/video-teardown.md
+teardown = ["numpy>=1.24,<3", "opencv-python-headless>=4.8,<5", "Pillow>=9.0", "PyYAML>=6.0", "videomd>=1.2", "onnxruntime>=1.16", "rapidocr>=3.4,<4"]
+
+[project.scripts]
+smbf = "smbf:main"
+
+[tool.setuptools]
+package-dir = { "" = "skills/social-media-bullshit-firewall/scripts" }
+py-modules = ["smbf", "smbf_schema", "smbf_score", "smbf_claims", "smbf_signals", "smbf_verify", "smbf_ingest",
+              "smbf_domains", "smbf_handles", "smbf_crossexam", "smbf_render", "smbf_mcp",
+              "smbf_proc", "smbf_tools", "smbf_stealth", "smbf_media", "smbf_teardown", "smbf_teardown_worker", "smbf_rating"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error::ResourceWarning"]

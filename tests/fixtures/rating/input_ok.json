@@ -1,0 +1,238 @@
+{
+ "platform": "bluesky",
+ "handle": "fictional-creator.bsky.social",
+ "public": true,
+ "profile": {
+  "followers": 290000,
+  "following": 410,
+  "posts": 5200,
+  "created_at": "2021-03-01T10:00:00Z",
+  "display_name": "Fictional Creator",
+  "source": {
+   "name": "fixture: public profile (fictional account)",
+   "url": "https://example.org/@fictional_creator",
+   "retrieved": "2026-12-09"
+  }
+ },
+ "recent_posts": [
+  {
+   "id": "p0",
+   "time": "2026-12-01T08:00:00Z",
+   "text": "Episode 0: what I learned shipping tiny tools, part 0 of the build log with notes on testing",
+   "likes": 40,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p1",
+   "time": "2026-12-01T20:00:00Z",
+   "text": "Episode 1: what I learned shipping tiny tools, part 1 of the build log with notes on testing",
+   "likes": 41,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p2",
+   "time": "2026-12-02T08:00:00Z",
+   "text": "Episode 2: what I learned shipping tiny tools, part 2 of the build log with notes on testing",
+   "likes": 42,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p3",
+   "time": "2026-12-02T20:00:00Z",
+   "text": "Episode 3: what I learned shipping tiny tools, part 3 of the build log with notes on testing",
+   "likes": 43,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": true
+  },
+  {
+   "id": "p4",
+   "time": "2026-12-03T08:00:00Z",
+   "text": "Episode 4: what I learned shipping tiny tools, part 4 of the build log with notes on testing",
+   "likes": 44,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p5",
+   "time": "2026-12-03T20:00:00Z",
+   "text": "Episode 5: what I learned shipping tiny tools, part 5 of the build log with notes on testing",
+   "likes": 45,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p6",
+   "time": "2026-12-04T08:00:00Z",
+   "text": "Episode 6: what I learned shipping tiny tools, part 6 of the build log with notes on testing",
+   "likes": 46,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p7",
+   "time": "2026-12-04T20:00:00Z",
+   "text": "Episode 7: what I learned shipping tiny tools, part 7 of the build log with notes on testing",
+   "likes": 47,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": true
+  },
+  {
+   "id": "p8",
+   "time": "2026-12-05T08:00:00Z",
+   "text": "Episode 8: what I learned shipping tiny tools, part 8 of the build log with notes on testing",
+   "likes": 48,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p9",
+   "time": "2026-12-05T20:00:00Z",
+   "text": "Episode 9: what I learned shipping tiny tools, part 9 of the build log with notes on testing",
+   "likes": 49,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p10",
+   "time": "2026-12-06T08:00:00Z",
+   "text": "Giveaway today only, comment YES and I will send you the secret growth playbook for free",
+   "likes": 50,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  },
+  {
+   "id": "p11",
+   "time": "2026-12-06T20:00:00Z",
+   "text": "Giveaway today only, comment YES and I will send you the secret growth playbook for free",
+   "likes": 51,
+   "comments": 3,
+   "reposts": 2,
+   "is_repost": false
+  }
+ ],
+ "posts_source": {
+  "name": "fixture: recent posts",
+  "url": "https://example.org/@fictional_creator",
+  "retrieved": "2026-12-09"
+ },
+ "history": [
+  {
+   "date": "2026-11-01",
+   "followers": 250300
+  },
+  {
+   "date": "2026-11-02",
+   "followers": 250600
+  },
+  {
+   "date": "2026-11-03",
+   "followers": 250900
+  },
+  {
+   "date": "2026-11-04",
+   "followers": 251200
+  },
+  {
+   "date": "2026-11-05",
+   "followers": 251500
+  },
+  {
+   "date": "2026-11-05T12:00:00Z",
+   "followers": 318000
+  },
+  {
+   "date": "2026-11-06",
+   "followers": 284800
+  },
+  {
+   "date": "2026-11-07",
+   "followers": 285100
+  },
+  {
+   "date": "2026-11-08",
+   "followers": 285400
+  }
+ ],
+ "history_source": {
+  "name": "fixture: follower history copied by hand (credit: Social Blade style page)",
+  "url": "https://example.org/history",
+  "retrieved": "2026-12-09"
+ },
+ "comments": [
+  {
+   "handle": "fan_0",
+   "text": "Great point about testing, I tried it too"
+  },
+  {
+   "handle": "fan_1",
+   "text": "nice"
+  },
+  {
+   "handle": "fan_2",
+   "text": "wow"
+  },
+  {
+   "handle": "fan_3",
+   "text": "🔥🔥"
+  },
+  {
+   "handle": "fan_4",
+   "text": "Where can I read the build log?"
+  },
+  {
+   "handle": "signals2026123456",
+   "text": "Check my profile for the best crypto signals today"
+  },
+  {
+   "handle": "promo99887766",
+   "text": "Check my profile for the best crypto signals today"
+  },
+  {
+   "handle": "fan_7",
+   "text": "Check my profile for the best crypto signals today"
+  },
+  {
+   "handle": "fan_8",
+   "text": "This changed how I write tests"
+  },
+  {
+   "handle": "fan_9",
+   "text": "first"
+  },
+  {
+   "handle": "fan_10",
+   "text": "Thanks for sharing the notes"
+  },
+  {
+   "handle": "fan_11",
+   "text": "so true"
+  }
+ ],
+ "comments_source": {
+  "name": "fixture: comment sample passed in by the agent",
+  "url": null,
+  "retrieved": "2026-12-09"
+ },
+ "third_party_audits": [
+  {
+   "name": "fixture audit tool (read by hand)",
+   "result": "audience quality 61/100",
+   "url": "https://example.org/audit",
+   "retrieved": "2026-12-09"
+  }
+ ]
+}

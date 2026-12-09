@@ -1,0 +1,21 @@
+{
+  "active_manifest": "urn:uuid:fictional-0001",
+  "manifests": {
+    "urn:uuid:fictional-0001": {
+      "claim_generator": "FictionalGen/1.0",
+      "assertions": [
+        {
+          "label": "c2pa.actions",
+          "data": {
+            "actions": [
+              {
+                "action": "c2pa.created",
+                "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

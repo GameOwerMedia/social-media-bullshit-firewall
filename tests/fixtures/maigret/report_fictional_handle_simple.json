@@ -1,0 +1,26 @@
+{
+  "GitHub": {
+    "url_user": "https://github.example/fictional_handle",
+    "status": {
+      "status": "Claimed",
+      "url": "https://github.example/fictional_handle",
+      "ids": {
+        "fullname": "Fictional Person",
+        "bio": "details that SMBF must drop"
+      }
+    },
+    "ids_data": {
+      "fullname": "Fictional Person"
+    }
+  },
+  "Reddit": {
+    "url_user": "https://reddit.example/user/fictional_handle",
+    "status": {
+      "status": "Available"
+    }
+  },
+  "ForumExample": {
+    "status": "Claimed",
+    "url_user": "https://forum.example/u/fictional_handle"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "status": 200,
+  "final_url": "https://example.com/post/1",
+  "html": "<html><head><title>Fictional post</title></head><body><p>Fictional page text for the stealth backend test.</p></body></html>",
+  "backend": "scrapling StealthyFetcher (patchright headless Chromium)",
+  "tier": 1,
+  "notes": []
+}

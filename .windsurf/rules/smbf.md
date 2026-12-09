@@ -1,0 +1,7 @@
+---
+trigger: model_decision
+description: Fact-check a social media post or link with SMBF (claims, sources, AI signals, bots, coordination).
+---
+
+Read `AGENTS.md` at the repository root and follow it; the full workflow is `skills/social-media-bullshit-firewall/SKILL.md`.
+Public data only. A report is double-checked only when its cross-examination status is VERIFIED.

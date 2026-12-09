@@ -1,0 +1,15 @@
+{
+  "claims": [
+    {
+      "id": "C1",
+      "verdict": "TRUE",
+      "reason": "fictional disagreement"
+    },
+    {
+      "id": "C2",
+      "verdict": "MISLEADING",
+      "reason": "baseline"
+    }
+  ],
+  "bullshit_level": 5000
+}

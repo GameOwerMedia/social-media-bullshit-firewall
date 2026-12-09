@@ -1,0 +1,21 @@
+{
+ "items": [
+  {
+   "id": "UCfictional",
+   "snippet": {
+    "title": "Fictional Channel",
+    "publishedAt": "2012-01-01T00:00:00Z"
+   },
+   "statistics": {
+    "subscriberCount": "1500000",
+    "videoCount": "900",
+    "hiddenSubscriberCount": false
+   },
+   "contentDetails": {
+    "relatedPlaylists": {
+     "uploads": "UUfictional"
+    }
+   }
+  }
+ ]
+}

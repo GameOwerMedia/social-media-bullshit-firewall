@@ -1,0 +1,37 @@
+{
+  "name": "social-media-bullshit-firewall",
+  "owner": {
+    "name": "OverJK",
+    "url": "https://github.com/GameOwerMedia"
+  },
+  "metadata": {
+    "description": "Social Media Bullshit Firewall: a read-only skill for any AI agent that fact-checks social media posts with sources.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "smbf",
+      "source": "./",
+      "description": "Read-only fact-checking skill for social media posts: claims with sources, AI signals as evidence, bots, spam, reposts and coordination, linked-domain infrastructure.",
+      "version": "0.1.0",
+      "author": {
+        "name": "OverJK"
+      },
+      "license": "Apache-2.0",
+      "keywords": [
+        "claude-code",
+        "skill",
+        "social-media",
+        "fact-checking",
+        "community-notes",
+        "osint",
+        "agent-skills",
+        "mcp",
+        "codex",
+        "cursor",
+        "gemini-cli"
+      ],
+      "category": "security"
+    }
+  ]
+}

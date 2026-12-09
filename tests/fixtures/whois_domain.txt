@@ -1,0 +1,8 @@
+Domain Name: example.test
+Registrar: Fictional Registrar Ltd
+Creation Date: 2026-11-30T10:00:00Z
+Registry Expiry Date: 2027-11-30T10:00:00Z
+Name Server: NS1.EXAMPLE.TEST
+Name Server: ns2.example.test
+Registrant Name: Invented Person
+Registrant Organization: Invented Org (fictional)

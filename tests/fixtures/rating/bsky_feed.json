@@ -1,0 +1,167 @@
+{
+ "feed": [
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/0",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 0: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/1",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 1: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-02T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/2",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 2: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-03T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/3",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 3: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-04T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/4",
+    "author": {
+     "did": "did:plc:someone-else"
+    },
+    "record": {
+     "text": "Headline 4: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-05T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   },
+   "reason": {
+    "$type": "app.bsky.feed.defs#reasonRepost"
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/5",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 5: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-06T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/6",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 6: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-07T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/7",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 7: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-08T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/8",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 8: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-09T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  },
+  {
+   "post": {
+    "uri": "at://did:plc:fictional/app.bsky.feed.post/9",
+    "author": {
+     "did": "did:plc:fictional"
+    },
+    "record": {
+     "text": "Headline 9: council approves the new tram line budget after a long debate",
+     "createdAt": "2026-12-01T09:00:00.000Z"
+    },
+    "likeCount": 600,
+    "replyCount": 40,
+    "repostCount": 90,
+    "quoteCount": 10
+   }
+  }
+ ]
+}

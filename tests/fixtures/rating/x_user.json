@@ -1,0 +1,14 @@
+{
+ "data": {
+  "id": "1",
+  "username": "fictional_brand",
+  "name": "Fictional Brand",
+  "created_at": "2015-06-01T00:00:00.000Z",
+  "public_metrics": {
+   "followers_count": 1200000,
+   "following_count": 95,
+   "tweet_count": 21000,
+   "listed_count": 800
+  }
+ }
+}

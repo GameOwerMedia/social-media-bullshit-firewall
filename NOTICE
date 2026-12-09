@@ -1,0 +1,23 @@
+Social Media Bullshit Firewall (SMBF)
+Copyright 2026 OverJK
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The name "Social Media Bullshit Firewall", the abbreviation "SMBF" and any SMBF logo are not licensed
+under Apache-2.0 (section 6); see TRADEMARKS.md.
+
+This product includes software developed by others:
+
+- rea-video, Copyright 2026 JuneYaooo, Apache License 2.0, https://github.com/JuneYaooo/rea-video, audited commit 70a0d5e.
+  A copy of the Python package is vendored in skills/social-media-bullshit-firewall/vendor/rea-video/ with its own LICENSE and
+  NOTICE. SMBF changed it; the changes are listed in vendor/rea-video/MODIFICATIONS.md. Its NOTICE reads:
+
+      rea-video
+      Copyright 2026 JuneYaooo
+
+      Licensed under the Apache License, Version 2.0.
+
+Patterns (not code) from the sibling projects AI Influencer Bullshit Firewall (AIBF,
+https://github.com/GameOwerMedia/ai-influencer-bullshit-firewall) and Fake News Bullshit Firewall (FNBF), by the same author,
+were re-written for SMBF with attribution. Third-party tools that SMBF calls but does not contain, and the list of patterns,
+are in NOTICE.md.

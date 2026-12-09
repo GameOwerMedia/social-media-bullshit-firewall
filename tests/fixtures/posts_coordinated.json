@@ -1,0 +1,37 @@
+[
+  {
+    "id": "1",
+    "platform": "x",
+    "handle": "acct_one",
+    "time": "2026-12-01T10:00:00Z",
+    "text": "BREAKING: the Northbridge bridge is flooded right now, share before they delete this! https://example.com/flood?utm_source=x"
+  },
+  {
+    "id": "2",
+    "platform": "x",
+    "handle": "acct_two",
+    "time": "2026-12-01T10:12:00Z",
+    "text": "BREAKING: the Northbridge bridge is flooded right now, share before they delete this!! https://example.com/flood"
+  },
+  {
+    "id": "3",
+    "platform": "x",
+    "handle": "acct_three",
+    "time": "2026-12-01T10:30:00Z",
+    "text": "Breaking - the Northbridge bridge is flooded right now. Share before they delete this https://example.com/flood"
+  },
+  {
+    "id": "4",
+    "platform": "x",
+    "handle": "local_reporter",
+    "time": "2026-12-01T09:00:00Z",
+    "text": "City council meeting moved to Thursday, agenda on the website."
+  },
+  {
+    "id": "5",
+    "platform": "facebook",
+    "handle": "local_reporter",
+    "time": "2026-12-01T09:05:00Z",
+    "text": "City council meeting moved to Thursday, agenda on the website."
+  }
+]

@@ -1,0 +1,12 @@
+{
+ "platform": "bluesky",
+ "handle": "nobody-known.bsky.social",
+ "public": true,
+ "profile": {
+  "source": {
+   "name": "fixture: public profile (fictional account)",
+   "url": "https://example.org/@fictional_creator",
+   "retrieved": "2026-12-09"
+  }
+ }
+}

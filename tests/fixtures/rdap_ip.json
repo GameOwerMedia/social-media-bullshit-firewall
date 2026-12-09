@@ -1,0 +1,35 @@
+{
+  "objectClassName": "ip network",
+  "handle": "NET-192-0-2-0-1",
+  "startAddress": "192.0.2.0",
+  "endAddress": "192.0.2.255",
+  "name": "FICTIONAL-NET",
+  "country": "ZZ",
+  "arin_originas0_originautnums": [
+    64500
+  ],
+  "entities": [
+    {
+      "roles": [
+        "registrant"
+      ],
+      "vcardArray": [
+        "vcard",
+        [
+          [
+            "version",
+            {},
+            "text",
+            "4.0"
+          ],
+          [
+            "fn",
+            {},
+            "text",
+            "Fictional Hosting Inc."
+          ]
+        ]
+      ]
+    }
+  ]
+}
