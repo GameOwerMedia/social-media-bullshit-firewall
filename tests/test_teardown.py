@@ -358,6 +358,9 @@ def rea(monkeypatch):
 
 
 def test_vendored_gate_blocks_downloads_and_model_clients_offline(rea, tmp_path, monkeypatch):
+    # importing rea_video.vlm pulls the aspects package, which needs numpy and opencv; the teardown venv has them, the CI test env does not
+    pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
     from rea_video import _offline, util, vlm
     assert not _offline.allowed()
     with pytest.raises(_offline.OnlineBlocked):

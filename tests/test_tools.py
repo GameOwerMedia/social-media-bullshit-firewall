@@ -18,6 +18,7 @@ EXE = ".exe" if os.name == "nt" else ""
 def _exe(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("#!/bin/sh\n", encoding="utf-8")
+    path.chmod(0o755)  # shutil.which only returns files with the executable bit on POSIX
     return path
 
 
