@@ -1647,7 +1647,7 @@ class Reach:
                 return run.fail(TIMEOUT, "yt-dlp timed out; this says nothing about the video").result()
             except _OutputTooLarge:
                 att.update(error_code=UPSTREAM_BROKEN, elapsed_ms=round((self.clock() - t0) * 1000))
-                return run.fail(UPSTREAM_BROKEN, f"yt-dlp wrote more than {YTDLP_MAX_OUT} bytes and was stopped; the video state is unknown").result()
+                return run.fail(UPSTREAM_BROKEN, f"yt-dlp wrote more than {YTDLP_MAX_OUT} bytes; none of it was used and the video state is unknown").result()
             except OSError as e:
                 att.update(error_code=TOOL_MISSING)
                 return run.fail(TOOL_MISSING, f"yt-dlp could not be started ({type(e).__name__})").result()

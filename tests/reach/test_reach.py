@@ -1245,7 +1245,7 @@ def test_youtube_output_beyond_the_limit_is_a_broken_answer_not_a_cut_document(t
     def flood(argv, env, cwd, timeout):
         raise cr._OutputTooLarge()
     res = check_envelope(mk(FakeNet(), ytdlp_path=exe, runner=flood)[0].youtube(f"https://youtu.be/{VID}"))
-    assert res["status"] == "UPSTREAM_BROKEN" and "stopped" in res["error"]["message"]
+    assert res["status"] == "UPSTREAM_BROKEN" and "none of it was used" in res["error"]["message"]
 
 
 @pytest.mark.parametrize("status,want", [(429, "RATE_LIMITED"), (403, "PLATFORM_BLOCKED"), (401, "LOGIN_REQUIRED")])
