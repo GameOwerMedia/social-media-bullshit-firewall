@@ -23,7 +23,7 @@ Checks public posts, public pages and public registration data, with the user's 
   person owns both; a missing account is not a finding about anyone. A username can identify a person, so looking it up is
   processing of personal data even when the data is public: keep it to the claim, keep the report no longer than the check
   needs, and delete it if the person asks. (This is a builder's note, not legal advice.)
-- Get round a block. A reader that meets a login wall, a 403, a 429, a consent page or a robots refusal reports it and stops;
+- Get round a block. A reader that meets a login wall, a 403, a 429, a consent page or a robots refusal reports it and stops (and a robots.txt it cannot read counts as a refusal);
   it does not retry another way. Fourteen well-known platforms cannot be checked without a login, so the name check says
   `UNKNOWN` for them and sends nothing.
 - Call an opinion false. Opinions, predictions, satire and questions are labelled, not judged.

@@ -69,6 +69,13 @@ Fixed
 - yt-dlp: a file that is a symlink into the current folder is never run; `--proxy ""` is always passed; the caption track is
   fetched through the guarded fetcher instead of letting yt-dlp open its own connection; "429" counts as a rate limit only as
   "HTTP Error 429" or "too many requests", not as part of a video id.
+- robots.txt, one policy (RFC 9309): a 4xx answer is "no rules"; a 5xx answer, an unreachable file, an off-host redirect or a file
+  longer than the read limit means the page is not fetched and the result is the new status `ROBOTS_UNREADABLE` ("could not read
+  robots.txt, assumed disallowed"), never "the site disallows" and never NOT_FOUND. `read --ignore-robots` skips the check for one call;
+  it exists on the command line only, not over MCP.
+- The fetcher sends its own User-Agent when a caller passes none; a refusal or failure raised while a response is read keeps its
+  type and message. A replace that fails with a Windows sharing violation is retried for about three seconds, not 0.1 s, so a
+  concurrent writer under load no longer loses the write.
 - `read --allow-third-party jina web URL --via jina` is the documented form; the flag is also accepted after the address.
   The README research example now runs from a scratch folder as printed.
 

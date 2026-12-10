@@ -40,6 +40,9 @@ personal data in a report.
   variable is set; it makes one request per site, stops at the first block, and has no MCP tool.
 - **The third-party reader proxy** (`read --allow-third-party jina web URL --via jina`) is off, is command line only (no MCP argument), and
   sends the address you read to a third party; it is never tried after a block, a login or a robots refusal.
+- **robots.txt** is read by `read web` and `read feed` under one rule (RFC 9309): a 4xx answer means no rules; a 5xx answer, an unreachable
+  file, an off-host redirect or a file longer than the read limit means the page is not fetched (`ROBOTS_UNREADABLE`, "assumed disallowed",
+  not a statement by the site). `--ignore-robots` is a command-line option only; no MCP argument turns it on.
 - **Stealth mode (opt-in).** The impersonation tier checks the address right before each request. The headless-browser tier
   checks every request it makes with a route guard that fails closed (any error aborts the request), but the browser
   resolves names itself, so a very short DNS-rebinding window remains there. If you need the strict guarantee, do not use
@@ -95,7 +98,7 @@ WHOIS. A configured judge receives the report evidence. Per new command:
 | `research fetch` | one GET per page you name or that a result list names, from your address |
 | `research search` | the query, to the SearXNG instance you configured |
 | `research results`, `add-text`, `tag`, `read`, `evidence`, `gaps`, `status`, `gate` | nothing: they read and write the run folder |
-| `read web` | a GET of the page and of the site's robots.txt |
+| `read web`, `read feed` | a GET of the page and of the site's robots.txt (`--ignore-robots` skips the second one, command line only) |
 | `read github`, `wikipedia`, `wikidata`, `mastodon`, `activitypub`, `bluesky`, `hackernews`, `doi`, `archive` | the name or address you give, to that service's public API, without a login or a key |
 | `read youtube` | yt-dlp, run by absolute path, fetches the metadata (and the platform's own captions when asked) of one public address |
 | `read --allow-third-party jina web URL --via jina` | the address, to r.jina.ai (opt-in per call, command line only) |

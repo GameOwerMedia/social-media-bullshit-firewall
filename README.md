@@ -427,10 +427,13 @@ page (`OK`).
 | `reddit` | not available without login: logged-out requests are blocked, so the reader makes no request |
 | third-party reader proxy: `python $SMBF read --allow-third-party jina web URL --via jina` (the flag may also come after the address) | opt-in per call, command line only: the address you are reading is sent to r.jina.ai, and it is used only for script-only or broken pages, never after a block, a login or a robots refusal. The command was run once on 2026-12-10 against `https://example.com/`: the page was readable directly, so nothing was sent to the third party; the proxy path itself is covered by offline tests only |
 
-`web` reads the one page you name and asks that site's robots.txt first. A robots.txt that cannot be read or answers with an error
-(401, 403, 5xx) is treated as "no rules" and the page itself decides, and a block, login or challenge answer is reported as such;
-RFC 9309 asks a crawler to assume a full disallow after a 5xx, and this reader does not, because it makes one request for one page
-you named and is not a crawler. The third-party proxy receives the address with its query string (checked once on 2026-12-10
+`web` and `feed` read the site's robots.txt first, with one policy (RFC 9309): an answer in the 4xx range (401, 403, 404, 410 ...) means
+the site has no rules and the page is read; a 5xx answer, an unreachable file, a redirect to another host or a file longer than the read limit
+means the rules are unknown, so the page is **not** fetched and the result is `ROBOTS_UNREADABLE` ("could not read robots.txt, assumed
+disallowed"), which is not a statement by the site and never `NOT_FOUND`; a rule that disallows the path is `DISALLOWED_BY_ROBOTS`. A 429 is
+a rate limit and stops the call. `read --ignore-robots web URL` skips the check for one call (command line only, before the reader name,
+with a note on stderr and in the result; there is no such argument over MCP). The post reader of `check` and `research fetch` read the
+one page you name and do not consult robots.txt. The third-party proxy receives the address with its query string (checked once on 2026-12-10
 against `https://example.com/?probe=1`: the service reported that exact address as its source).
 
 `web --archive-fallback` reads an Internet Archive capture only when the live page is gone or down, never after a block. Over MCP there is no
@@ -515,7 +518,7 @@ python -m pytest -q
 ```
 
 The suite has two groups that come from the research and reach modules and run in the same command: `tests/research` (145 tests: the 117 unittest
-cases of the store, the research engine and the answer gate, plus 28 regression tests for the gaps listed above) and `tests/reach` (704 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher, the User-Agent on the wire).
+cases of the store, the research engine and the answer gate, plus 28 regression tests for the gaps listed above) and `tests/reach` (721 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher, the User-Agent on the wire).
 `python -m pytest -q tests/research tests/reach` runs just those; `python -m unittest discover -s tests/research` runs the first group
 with unittest. The catch rate above comes from `python tests/research/catch_rate.py`.
 
