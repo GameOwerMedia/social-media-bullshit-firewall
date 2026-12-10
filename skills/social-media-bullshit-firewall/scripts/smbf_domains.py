@@ -10,8 +10,8 @@ A poster's IP address is not public. SMBF does not try to obtain it: no tracking
 no "click here" lures, no requests to platforms for account data. The addresses in this module are
 the web servers of linked domains, which every visitor's browser contacts anyway.
 
-Every request goes through smbf_ingest.follow: http(s) only, private and loopback hosts refused,
-redirects checked hop by hop. Responses are data. Standard library only (dnspython is not needed).
+Every request goes through smbf_ingest.follow: http(s) only, non-public hosts refused,
+redirects checked hop by hop, connections pinned to the checked address (smbf_net); the WHOIS socket is pinned the same way. Responses are data. Standard library only (dnspython is not needed).
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ import re
 import socket
 import urllib.parse
 
+import smbf_net
 from smbf_ingest import follow, host_is_public
 from smbf_schema import host_of, is_http_url
 
@@ -122,8 +123,13 @@ WHOIS_FIELDS = (
 WHOIS_NS = re.compile(r"^\s*(?:name server|nserver|nameserver)\s*:\s*(\S+)", re.I | re.M)
 
 
+def _connect_checked(address, timeout):
+    """Port-43 connection to a host that is resolved once and checked at connect time (no DNS rebinding window)."""
+    return smbf_net.connect_public(address[0], address[1], timeout)
+
+
 def whois_query(server: str, query: str, connect=None, timeout=15, max_bytes=100_000) -> str:
-    conn = connect or socket.create_connection
+    conn = connect or _connect_checked
     with conn((server, 43), timeout) as s:
         s.sendall((query + "\r\n").encode("ascii", "ignore"))
         chunks, size = [], 0

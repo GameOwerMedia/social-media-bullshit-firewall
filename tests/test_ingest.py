@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 import smbf_ingest as I
@@ -99,3 +101,54 @@ def test_offline_uses_pasted_text_only():
     assert r["status"] == "OK" and r["source"] == "pasted"
     assert I.ingest(url=POST, offline=True)["status"] == "OFFLINE_NO_TEXT"
     assert I.ingest()["status"] == "NO_INPUT"
+
+
+# --- hostile pages: linear time, a size cap, no hidden text -------------------
+
+_N = 256 * 1024
+HOSTILE = {
+    "open-script-tags": "<script " * (_N // 8),
+    "open-style-tags": "<style x" * (_N // 8),
+    "open-meta-tags": "<meta " * (_N // 6),
+    "open-title-tags": "<title>" * (_N // 7),
+    "open-comments": "<!--" * (_N // 4),
+    "bare-angle-brackets": "<" * _N,
+    "unclosed-anchors": "<a " * (_N // 3),
+    "deep-nesting": "<div>" * (_N // 5),
+    "line-breaks": "x<br>y</p>" * (_N // 10),
+    "closed-scripts": "<script>a</script>" * (_N // 18),
+}
+
+
+@pytest.mark.parametrize("name", sorted(HOSTILE))
+def test_a_256_kb_hostile_page_is_parsed_in_well_under_a_second(name):
+    """Before the fix the regexes were quadratic: 128 KB of '<script ' took 14 s and 256 KB of '<meta ' took 25 s."""
+    doc = HOSTILE[name]
+    t = time.perf_counter()
+    web = FakeWeb({POST: (200, {"content-type": "text/html"}, doc)})
+    r = I.fetch_page(POST, opener=web, host_check=allow_all)
+    elapsed = time.perf_counter() - t
+    assert r["status"] in ("OK", "ERROR") and elapsed < 1.0, f"{name}: {elapsed:.2f}s"
+
+
+def test_a_page_over_the_size_cap_is_cut_and_the_report_says_so():
+    big = "<p>" + ("word " * 600_000) + "</p>"
+    web = FakeWeb({POST: (200, {"content-type": "text/html"}, big)})
+    r = I.fetch_page(POST, opener=web, host_check=allow_all)
+    assert r["status"] == "OK" and any("only the first" in n for n in r["notes"])
+    assert len(r["text"]) <= 200_000
+
+
+def test_html_to_text_keeps_the_parts_that_matter_and_drops_scripts():
+    doc = ("<html><head><title> Flood news </title><meta property='og:description' content='Bridge &amp; road closed'>"
+           "<style>p{x:y}</style></head><body><script>var secret = 1;</script><!-- hidden comment -->"
+           "<p>First line.</p><p>Second <b>line</b>.<br>Third.</p><svg><text>icon</text></svg></body></html>")
+    page = I.html_to_text(doc)
+    assert page["title"] == "Flood news" and page["description"] == "Bridge & road closed"
+    assert page["text"].splitlines() == ["First line.", "Second line .", "Third."]
+    assert "secret" not in page["text"] and "hidden" not in page["text"] and "icon" not in page["text"]
+
+
+def test_an_unclosed_script_hides_the_rest_like_a_browser_does():
+    page = I.html_to_text("<p>Visible.</p><script>alert(1); more text that a browser would run, not show")
+    assert page["text"] == "Visible."

@@ -1,6 +1,7 @@
 # Test configuration and optional packaging.
 # The engine is the scripts in skills/social-media-bullshit-firewall/scripts and has no required dependencies.
-# Packaging is only needed for "pip install smbf[mcp]" (the MCP server).
+# Packaging is only needed for the MCP server: pip install "smbf[mcp] @ git+https://github.com/GameOwerMedia/social-media-bullshit-firewall"
+# (the name smbf is not on PyPI; always install from the repository, see docs/install.md).
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -31,7 +32,7 @@ smbf = "smbf:main"
 package-dir = { "" = "skills/social-media-bullshit-firewall/scripts" }
 py-modules = ["smbf", "smbf_schema", "smbf_score", "smbf_claims", "smbf_signals", "smbf_verify", "smbf_ingest",
               "smbf_domains", "smbf_handles", "smbf_crossexam", "smbf_render", "smbf_mcp",
-              "smbf_proc", "smbf_tools", "smbf_stealth", "smbf_media", "smbf_teardown", "smbf_teardown_worker", "smbf_rating"]
+              "smbf_proc", "smbf_net", "smbf_clipguard", "smbf_tools", "smbf_stealth", "smbf_media", "smbf_teardown", "smbf_teardown_worker", "smbf_rating"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

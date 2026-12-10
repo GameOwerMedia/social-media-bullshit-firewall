@@ -2,7 +2,10 @@
 
 Order: a pasted text or caption wins when offline; otherwise the public page is fetched with one
 plain HTTP GET (no cookies, no login, no session reuse), redirects are followed by hand with every
-hop checked (http(s) only, no private, loopback or link-local hosts, at most 5 hops, 5 MB cap).
+hop checked (http(s) only, only public addresses, at most 5 hops, 5 MB cap). Every connection goes to an address that
+was checked at connect time (smbf_net: no second DNS lookup, no environment proxy), so a DNS answer that changes
+between the check and the connect cannot reach an internal host. The page is read by a single-pass parser with a
+size cap (MAX_PARSE_CHARS), so a hostile page cannot burn CPU.
 
 A login wall, a paywall, a subscription gate or a human check gives BLOCKED_BY_SITE. SMBF does not
 get past it: the user pastes the post text (--caption) or attaches a screenshot. No CAPTCHA solving,
@@ -21,18 +24,19 @@ the sibling AIBF's one-link pipeline (see NOTICE.md); no code is imported.
 from __future__ import annotations
 
 import html as _html
-import ipaddress
 import re
-import socket
 import urllib.error
 import urllib.parse
 import urllib.request
 
+import smbf_net
 from smbf_claims import injection_hints
+from smbf_net import host_is_public  # noqa: F401  (re-exported: the one guard lives in smbf_net)
 from smbf_schema import is_http_url
 
 USER_AGENT = "smbf/0.1 (read-only fact-check skill; contact https://github.com/GameOwerMedia/social-media-bullshit-firewall)"
 MAX_BYTES = 5_000_000
+MAX_PARSE_CHARS = 2_000_000  # the parser reads at most this much of a page; the rest is dropped and the report says so
 MAX_REDIRECTS = 5
 BLOCK_STATUSES = {401, 402, 403, 407, 429, 451}
 BLOCK_RX = re.compile(
@@ -47,36 +51,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def host_is_public(host, resolver=None):
-    """(True, "") when every address of host is globally routable, else (False, reason)."""
-    host = (host or "").strip("[]").lower()
-    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")):
-        return False, f"host {host or '?'} is local"
-    try:
-        ips = [ipaddress.ip_address(host)]
-    except ValueError:
-        try:
-            infos = (resolver or socket.getaddrinfo)(host, None)
-        except (OSError, UnicodeError) as e:
-            return False, f"cannot resolve {host}: {type(e).__name__}"
-        ips = []
-        for info in infos:
-            try:
-                ips.append(ipaddress.ip_address(str(info[4][0]).split("%")[0]))
-            except (ValueError, IndexError, TypeError):
-                pass
-        if not ips:
-            return False, f"no address for {host}"
-    for ip in ips:
-        if not ip.is_global:
-            return False, f"{host} is or resolves to a non-public address"
-    return True, ""
-
-
 def _default_opener(url, method="GET", max_bytes=MAX_BYTES):
     req = urllib.request.Request(url, method=method, headers={
         "User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5"})
-    opener = urllib.request.build_opener(_NoRedirect)
+    opener = smbf_net.pinned_opener(_NoRedirect)
     try:
         with opener.open(req, timeout=20) as r:
             return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(max_bytes)
@@ -86,6 +64,10 @@ def _default_opener(url, method="GET", max_bytes=MAX_BYTES):
         finally:
             e.close()
         return e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, body
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, PermissionError):  # the connect-time check refused the address
+            raise PermissionError(str(e.reason)) from None
+        raise
 
 
 def follow(url, opener=None, host_check=None, method="GET", max_redirects=MAX_REDIRECTS):
@@ -114,25 +96,89 @@ def follow(url, opener=None, host_check=None, method="GET", max_redirects=MAX_RE
 
 
 def _attr(tag, name):
-    m = re.search(name + r"\s*=\s*[\"']([^\"']*)[\"']", tag, re.I)
+    m = re.search(name + r"\s*=\s*[\"']([^\"']*)[\"']", tag[:4000], re.I)
     return m.group(1) if m else None
 
 
+RAW_TEXT_TAGS = {"script", "style", "noscript", "template", "svg"}
+BREAK_CLOSERS = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "article", "section", "blockquote"}
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+_NAME = re.compile(r"(/?)([A-Za-z][A-Za-z0-9:-]*)")
+KEPT_META = ("og:title", "og:description", "description", "twitter:title", "twitter:description", "article:published_time")
+
+
 def html_to_text(doc: str) -> dict:
-    meta = {}
-    for tag in re.findall(r"<meta\s[^>]*>", doc, re.I):
-        key = (_attr(tag, "property") or _attr(tag, "name") or "").lower()
-        if key in ("og:title", "og:description", "description", "twitter:title", "twitter:description", "article:published_time"):
-            meta[key] = _html.unescape(_attr(tag, "content") or "")
-    t = re.search(r"<title[^>]*>(.*?)</title>", doc, re.I | re.S)
-    title = meta.get("og:title") or (_html.unescape(t.group(1)).strip() if t else None)
-    body = re.sub(r"<(script|style|noscript|template|svg)\b.*?</\1\s*>", " ", doc, flags=re.I | re.S)
-    body = re.sub(r"<!--.*?-->", " ", body, flags=re.S)
-    body = re.sub(r"<(?:br|/p|/div|/li|/h[1-6]|/article|/section|/blockquote)\b[^>]*>", "\n", body, flags=re.I)
-    body = _html.unescape(re.sub(r"<[^>]+>", " ", body))
+    """Page text, title and a few meta fields in ONE pass. Every step moves forward with str.find, so the cost is
+    linear in the size of the page (the old regexes with .*? were quadratic on input such as '<script ' repeated).
+    The page is cut at MAX_PARSE_CHARS; "truncated" says so."""
+    truncated = len(doc) > MAX_PARSE_CHARS
+    if truncated:
+        doc = doc[:MAX_PARSE_CHARS]
+    low = doc.translate(_ASCII_LOWER)  # same length as doc, so indexes line up (str.lower() can change the length)
+    n = len(doc)
+    meta, parts, title = {}, [], None
+    i = 0
+    while i < n:
+        lt = doc.find("<", i)
+        if lt < 0:
+            parts.append(doc[i:])
+            break
+        parts.append(doc[i:lt])
+        if doc.startswith("<!--", lt):
+            end = doc.find("-->", lt + 4)
+            if end < 0:
+                break  # an unclosed comment swallows the rest, as in a browser
+            parts.append(" ")
+            i = end + 3
+            continue
+        m = _NAME.match(doc, lt + 1)
+        if not m:
+            if doc[lt + 1:lt + 2] in ("!", "?"):  # doctype, processing instruction
+                gt = doc.find(">", lt)
+                if gt < 0:
+                    break
+                parts.append(" ")
+                i = gt + 1
+                continue
+            parts.append("<")  # a lone "<" is text
+            i = lt + 1
+            continue
+        closing, name = m.group(1) == "/", m.group(2).lower()
+        gt = doc.find(">", m.end())
+        if gt < 0:
+            parts.append(doc[lt:])  # no ">" anywhere after: the rest is text, and no later "<" can close either
+            break
+        i = gt + 1
+        if closing:
+            parts.append("\n" if name in BREAK_CLOSERS else " ")
+            continue
+        if name == "br":
+            parts.append("\n")
+        elif name == "meta":
+            tag = doc[lt:gt + 1]
+            key = (_attr(tag, "property") or _attr(tag, "name") or "").lower()
+            if key in KEPT_META:
+                meta[key] = _html.unescape(_attr(tag, "content") or "")
+            parts.append(" ")
+        elif name in RAW_TEXT_TAGS or name == "title":
+            if doc[gt - 1:gt] == "/" and name != "title":  # <svg/> style self-closing tag
+                parts.append(" ")
+                continue
+            end = low.find("</" + name, i)
+            if end < 0:
+                break  # never closed: everything after it is that element's content, not page text
+            if name == "title" and title is None:
+                title = _html.unescape(doc[i:end]).strip()
+            gt2 = doc.find(">", end)
+            i = n if gt2 < 0 else gt2 + 1
+            parts.append(" ")
+        else:
+            parts.append(" ")
+    body = _html.unescape("".join(parts))
     lines = [re.sub(r"[ \t\r\f\v]+", " ", ln).strip() for ln in body.splitlines()]
-    return {"title": title, "description": meta.get("og:description") or meta.get("description") or meta.get("twitter:description"),
-            "published": meta.get("article:published_time"), "text": "\n".join(ln for ln in lines if ln)}
+    return {"title": meta.get("og:title") or title,
+            "description": meta.get("og:description") or meta.get("description") or meta.get("twitter:description"),
+            "published": meta.get("article:published_time"), "text": "\n".join(ln for ln in lines if ln), "truncated": truncated}
 
 
 def _charset(ctype: str) -> str:
@@ -209,6 +255,10 @@ def fetch_page(url, *, opener=None, host_check=None, stealth=False, stealth_fetc
     if status >= 400:
         return {**base, "status": "ERROR", "note": f"HTTP {status}"}
     page = html_to_text(doc) if ("html" in ctype or doc.lstrip()[:1] == "<") else {"title": None, "description": None, "published": None, "text": doc}
+    if page.get("truncated") or len(doc) > MAX_PARSE_CHARS:
+        base["notes"] = base["notes"] + [f"the page is larger than {MAX_PARSE_CHARS // 1_000_000} MB of text: only the first "
+                                         f"{MAX_PARSE_CHARS // 1_000_000} MB was read"]
+        page["text"] = page["text"][:MAX_PARSE_CHARS]
     text = "\n".join(x for x in (page.get("description"), page.get("text")) if x)[:200000]
     return {**base, "status": "OK", "source": "fetched", "title": page.get("title"), "published": page.get("published"),
             "text": text, "injection_hints": injection_hints(text)}
