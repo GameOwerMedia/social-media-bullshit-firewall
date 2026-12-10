@@ -34,6 +34,7 @@ import ipaddress
 import json
 import random
 import re
+import stat
 import sys
 import time
 import unicodedata
@@ -41,7 +42,6 @@ import urllib.parse
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from pathlib import Path
 
 import os
 import sys
@@ -355,18 +355,34 @@ _INVISIBLE = re.compile("[\U000e0000-\U000e007f\u202a-\u202e\u2066-\u2069]")
 def scan_injection(text: str) -> list[dict]:
     """Passages of text that address an AI or give it instructions. Each is {start, end, rule, excerpt}
     where [start, end) is the whole paragraph (or a 600-character window of a very long one) around the match.
-    A flagged passage is never shown to the host agent as readable text and cannot be cited."""
+    A flagged passage is never shown to the host agent as readable text and cannot be cited. The rules also run on the
+    text as the quote check reads it (NFKC, zero-width characters gone, line-break hyphens healed), and a hit there is mapped
+    back to the stored text: a span that only matches after that normalisation cannot get past the scan."""
     hits: list[tuple[int, int, str]] = []
-    for rule, rx in _INJECTION_RULES:
-        for m in rx.finditer(text[:MAX_TEXT_CHARS]):
-            a = text.rfind("\n", 0, m.start()) + 1
-            b = text.find("\n", m.end())
-            b = len(text) if b < 0 else b
-            if b - a > 1500:
-                a, b = max(a, m.start() - 300), min(b, m.end() + 300)
-            hits.append((a, b, rule))
-            if len(hits) > 200:
-                break
+    head = text[:MAX_TEXT_CHARS]
+
+    def run_rules(view: str, starts: list[int] | None = None, ends: list[int] | None = None) -> None:
+        for rule, rx in _INJECTION_RULES:
+            for m in rx.finditer(view):
+                a = view.rfind("\n", 0, m.start()) + 1
+                b = view.find("\n", m.end())
+                b = len(view) if b < 0 else b
+                if b - a > 1500:
+                    a, b = max(a, m.start() - 300), min(b, m.end() + 300)
+                if starts is not None:
+                    a, b = starts[a], ends[b - 1]
+                hits.append((a, b, rule))
+                if len(hits) > 200:
+                    break
+
+    run_rules(head)
+    if not (head.isascii() and "-\n" not in head):        # plain ASCII with no line-break hyphen reads the same either way
+        seen = {head}
+        for dehyphenate in (True, False):
+            view, starts, ends = smbf_store.normalize_with_map(head, dehyphenate, keep_newlines=True)
+            if view not in seen:
+                seen.add(view)
+                run_rules(view, starts, ends)
     for m in _INVISIBLE.finditer(text[:MAX_TEXT_CHARS]):
         hits.append((max(0, m.start() - 20), min(len(text), m.end() + 20), "invisible-characters"))
         if len(hits) > 400:
@@ -791,6 +807,9 @@ def build_clusters(store: RunStore) -> list[dict]:
             if ma.get("canonical_url") and ma["canonical_url"] == mb.get("canonical_url"):
                 join(a, b, "same canonical URL")
                 continue
+            if ma.get("link_canonical") and ma["link_canonical"] == mb.get("link_canonical"):
+                join(a, b, "both declare the same canonical link")      # one page declaring another's address is no proof, two declaring one is
+                continue
             est = jaccard_estimate(ma.get("minhash", []), mb.get("minhash", []))
             if est >= NEAR_DUP_JACCARD:
                 join(a, b, f"near-duplicate text (MinHash similarity {est:.2f})")
@@ -849,30 +868,46 @@ class Engine:
         self.search = search
         self.clock = clock
         self.ignore_robots = bool(ignore_robots)   # command line only (research fetch --ignore-robots); the MCP server never sets it
-        self._robots: dict[str, tuple[str, str]] = {}
+        self._robots: dict[str, tuple] = {}        # origin -> ("REFUSED", message) or (status, text, cut): the answer, not the verdict
 
     # ---- budgets and stop
-    def _budget_check(self, kind: str) -> dict:
-        m = self.store.meta()
-        if m.get("stop_reason"):
-            raise BudgetExceeded(f"the run has stopped ({m['stop_reason']}): no further {kind}")
-        b, c = m["budgets"], m["counters"]
-        if self.clock() - m["started_epoch"] > b["wall_seconds"]:
-            self._record_stop(m, "budget-wall-time")
-            raise BudgetExceeded("wall-time budget spent")
-        if kind == "query" and c["queries"] >= b["queries"]:
-            self._record_stop(m, "budget-queries")
-            raise BudgetExceeded("query budget spent")
-        if kind == "fetch" and c["fetches"] >= b["fetches"]:
-            self._record_stop(m, "budget-fetches")
-            raise BudgetExceeded("fetch budget spent")
+    def _budget_check(self, kind: str, spend: str | None = None) -> dict:
+        """Refuse when the run has stopped or a budget is spent. With ``spend`` ("fetches" or "robots") the request is counted in
+        the same locked step, so two processes cannot both take the last one. Requests for robots.txt are counted on a counter
+        of their own whose ceiling is the fetch budget, so a long list of addresses cannot make unlimited requests."""
+        refused: list[str] = []
+
+        def apply(m: dict) -> None:
+            if m.get("stop_reason"):
+                refused.append(f"the run has stopped ({m['stop_reason']}): no further {kind}")
+                return
+            b, c = m["budgets"], m["counters"]
+            reason = text = None
+            if self.clock() - m["started_epoch"] > b["wall_seconds"]:
+                reason, text = "budget-wall-time", "wall-time budget spent"
+            elif kind == "query" and c["queries"] >= b["queries"]:
+                reason, text = "budget-queries", "query budget spent"
+            elif kind == "fetch" and c["fetches"] >= b["fetches"]:
+                reason, text = "budget-fetches", "fetch budget spent"
+            elif spend == "robots" and c.get("robots", 0) >= b["fetches"]:
+                reason, text = "budget-fetches", "fetch budget spent (robots.txt requests)"
+            if reason:
+                m["stop_reason"], m["stopped_at"] = reason, smbf_store.now_iso()
+                refused.append(text)
+            elif spend:
+                c[spend] = c.get(spend, 0) + 1
+
+        m = self.store.update_meta(apply)
+        if refused:
+            raise BudgetExceeded(refused[0])
         return m
 
-    def _record_stop(self, m: dict, reason: str) -> None:
-        if not m.get("stop_reason"):
-            m["stop_reason"] = reason
-            m["stopped_at"] = smbf_store.now_iso()
-            self.store.save_meta(m)
+    def _record_stop(self, reason: str) -> None:
+        def apply(m: dict) -> None:
+            if not m.get("stop_reason"):
+                m["stop_reason"] = reason
+                m["stopped_at"] = smbf_store.now_iso()
+        self.store.update_meta(apply)
 
     def evaluate_stop(self, record: bool = True) -> dict:
         """The first stop condition that fires, in this order: coverage, no new cluster in the round, then the
@@ -900,7 +935,7 @@ class Engine:
                 elif worked and c["rounds"] >= b["rounds"]:
                     reason = "budget-rounds"
         if reason and record:
-            self._record_stop(m, reason)
+            self._record_stop(reason)
         return {"stop": bool(reason), "reason": reason, "recorded": bool(reason and record)}
 
     def next_round(self) -> dict:
@@ -908,11 +943,13 @@ class Engine:
         verdict = self.evaluate_stop(record=True)
         if verdict["stop"]:
             return verdict
-        m = self.store.meta()
-        m["counters"]["rounds"] += 1
-        m["round_log"].append({"round": m["counters"]["rounds"], "clusters_at_start": len(self.store.clusters()),
-                               "started_epoch": self.clock()})
-        self.store.save_meta(m)
+        clusters_now = len(self.store.clusters())
+
+        def apply(m: dict) -> None:
+            m["counters"]["rounds"] += 1
+            m["round_log"].append({"round": m["counters"]["rounds"], "clusters_at_start": clusters_now,
+                                   "started_epoch": self.clock()})
+        m = self.store.update_meta(apply)
         return {"stop": False, "round": m["counters"]["rounds"], "gaps": self.gap_report()["gaps"]}
 
     # ---- search
@@ -926,9 +963,12 @@ class Engine:
         norm = normalize_query(text)
         if not norm:
             raise ResearchError("the query has no searchable words")
-        for q in self.store.queries():
-            if q["norm"] == norm:
-                return {"query": q["id"], "duplicate": True, "results": self.store.get_results(q["id"])}
+        known = next((q for q in self.store.queries() if q["norm"] == norm), None)
+        if known:
+            try:
+                return {"query": known["id"], "duplicate": True, "results": self.store.get_results(known["id"])}
+            except StoreError:
+                pass                      # a record whose results file is not there (a crash between the two writes): it is written again below
         m = self._budget_check("query")
         if results is not None:
             found = normalise_results(results)
@@ -939,11 +979,12 @@ class Engine:
                 found = normalise_results(self.search(text.strip()))
             except (FetchError, OSError) as exc:
                 raise ResearchError(f"search failed: {exc}") from None
-        q = self.store.add_query(text.strip(), norm, subq, m["counters"]["rounds"])
-        self.store.save_results(q["id"], found)
-        m = self.store.meta()
-        m["counters"]["queries"] += 1
-        self.store.save_meta(m)
+        if known:
+            q = known
+            self.store.save_results(q["id"], found)
+        else:
+            q = self.store.add_query(text.strip(), norm, subq, m["counters"]["rounds"], results=found)
+        self.store.update_meta(lambda meta: meta["counters"].__setitem__("queries", meta["counters"]["queries"] + 1))
         return {"query": q["id"], "duplicate": False, "results": found}
 
     def _known_subq(self, subq: str) -> None:
@@ -952,25 +993,29 @@ class Engine:
 
     # ---- robots.txt (the one policy of smbf_robots: 4xx = no rules, 5xx or unreachable = not fetched, a long file read as far as it goes)
     def _robots_verdict(self, url: str) -> tuple[str, str]:
-        host = urllib.parse.urlsplit(url).netloc.lower()
-        if host in self._robots:
-            return self._robots[host]
-        robots = smbf_robots.robots_url(url)
-        status, text, cut = None, None, False
-        try:
-            resp = _coerce_response(self.http_get(robots), robots)
-            if urllib.parse.urlsplit(resp.url or robots).netloc.lower() == host:     # an answer from another host is no answer
-                status = resp.status
-                cut = resp.truncated or len(resp.body) > smbf_robots.READ_LIMIT
-                text = decode_body(resp.body[:smbf_robots.READ_LIMIT], resp.headers.get("content-type", ""))
-        except Exception as exc:  # noqa: BLE001 - the injected fetcher may raise anything
-            if isinstance(exc, FetchRefused):
-                out = ("REFUSED", f"robots.txt of {host}: {exc}; the page was not fetched")
-                self._robots[host] = out
-                return out
-        verdict, msg = smbf_robots.judge(status, text, cut, url, "smbf-research")
-        self._robots[host] = (verdict, msg)
-        return verdict, msg
+        """robots.txt is asked once per origin and its answer is kept; the verdict is made again for every URL, because
+        one file allows one path and disallows another."""
+        p = urllib.parse.urlsplit(url)
+        host, origin = p.netloc.lower(), f"{p.scheme}://{p.netloc}".lower()
+        answer = self._robots.get(origin)
+        if answer is None:
+            robots = smbf_robots.robots_url(url)
+            self._budget_check("fetch", spend="robots")
+            status, text, cut = None, None, False
+            try:
+                resp = _coerce_response(self.http_get(robots), robots)
+                if urllib.parse.urlsplit(resp.url or robots).netloc.lower() == host:     # an answer from another host is no answer
+                    status = resp.status
+                    cut = resp.truncated or len(resp.body) > smbf_robots.READ_LIMIT
+                    text = decode_body(resp.body[:smbf_robots.READ_LIMIT], resp.headers.get("content-type", ""))
+            except Exception as exc:  # noqa: BLE001 - the injected fetcher may raise anything
+                if isinstance(exc, FetchRefused):
+                    answer = ("REFUSED", f"robots.txt of {host}: {exc}; the page was not fetched")
+            answer = answer or (status, text, cut)
+            self._robots[origin] = answer
+        if answer[0] == "REFUSED":
+            return answer
+        return smbf_robots.judge(answer[0], answer[1], answer[2], url, "smbf-research")
 
     def _robots_gate(self, url: str) -> dict | None:
         if self.ignore_robots:
@@ -1000,9 +1045,7 @@ class Engine:
         blocked = self._robots_gate(url)
         if blocked:
             return blocked
-        m = self._budget_check("fetch")
-        m["counters"]["fetches"] += 1
-        self.store.save_meta(m)
+        self._budget_check("fetch", spend="fetches")
         t0 = time.monotonic()
         try:
             resp = _coerce_response(self.http_get(url), url)
@@ -1017,6 +1060,11 @@ class Engine:
         if final_why:
             self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": f"final URL: {final_why}"})
             return {"refused": f"final URL: {final_why}", "url": url}
+        if resp.url and resp.url != url:                        # a redirect led somewhere else: that page has its own robots.txt rules
+            moved = self._robots_gate(resp.url)
+            if moved:
+                moved["refused"] += " (the request was redirected there; the page was discarded)"
+                return dict(moved, url=url, final_url=resp.url)
         if not 200 <= resp.status < 300:
             self.store.log_fetch({"url": url[:300], "outcome": "failed", "reason": f"HTTP {resp.status}"})
             return {"failed": f"HTTP {resp.status}", "url": url}
@@ -1037,6 +1085,23 @@ class Engine:
             self.store.log_fetch({"url": url[:300], "outcome": "failed", "reason": "almost no readable text"})
             return {"failed": "almost no readable text (script-rendered, blocked or empty page)", "url": url}
         return self._store_page(url, resp, ex, subq, kind, origin="engine-fetch", seconds=time.monotonic() - t0)
+
+    def fetch_urls(self, urls: list, subq: str | None = None, kind: str = "") -> list[dict]:
+        """Fetch the addresses in turn. At most as many are looked at as the run has fetches left (the first one always is, so a
+        spent run says so and records its stop), and the loop ends at the first spent budget."""
+        out: list[dict] = []
+        m = self.store.meta()
+        left = max(1, m["budgets"]["fetches"] - m["counters"]["fetches"])
+        for n, u in enumerate(urls):
+            if n >= left:
+                out.append({"skipped": f"{len(urls) - n} more address(es) were not tried: the run has {left} fetch(es) left"})
+                break
+            try:
+                out.append(self.fetch(u, subq, kind))
+            except BudgetExceeded as exc:
+                out.append({"stopped": str(exc), "url": u})
+                break
+        return out
 
     def add_text(self, url: str, text: str, title: str = "", published: str = "", kind: str = "",
                  subq: str | None = None) -> dict:
@@ -1160,13 +1225,31 @@ class Engine:
         ev = self.store.evidence()
         clusters = self.store.clusters()
         cluster_of = {m: c for c in clusters for m in c["members"]}
+        # Sources of one cluster are one origin and so are sources of one publisher, and the two ties chain: a copy of a page
+        # of publisher A on another site is still A. Independent origins are the connected components among all sources.
+        parent = {sid: sid for sid in cluster_of}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        first_with: dict[tuple, str] = {}
+        for sid in cluster_of:
+            try:
+                pub = self.store.source_meta(sid).get("publisher") or sid
+            except StoreError:
+                pub = sid
+            for tie in (("cluster", cluster_of[sid]["id"]), ("publisher", pub)):
+                if tie in first_with:
+                    parent[find(sid)] = find(first_with[tie])
+                else:
+                    first_with[tie] = sid
         rows, gaps, covered = [], [], 0
         for s in plan:
             items = [e for e in ev if e.get("subq") == s["id"]]
             cl = {cluster_of[e["source"]]["id"] for e in items if e["source"] in cluster_of}
-            pubs = {self.store.source_meta(e["source"]).get("publisher") or e["source"]
-                    for e in items if e["source"] in cluster_of}
-            indep = min(len(cl), len(pubs))
+            indep = len({find(e["source"]) for e in items if e["source"] in cluster_of})
             primary = any(self.store.source_meta(e["source"]).get("kind") == "primary"
                           for e in items if e["source"] in cluster_of)
             conflicts = sorted({(e["id"], c) for e in items for c in e.get("conflicts_with", [])})
@@ -1298,14 +1381,38 @@ def data_block_span(store: RunStore, sid: str, start: int, end: int) -> dict:
 # --------------------------------------------------------------------------- command line
 
 
-def _load_json_arg(path: str):
-    p = Path(path)
+def _read_file(path: str, cap: int) -> bytes:
+    """At most cap + 1 bytes of the one regular file the user named. A folder, a device, a pipe, a symbolic link or a junction
+    is refused before it is opened (nothing can block on it), and the read stops at the cap whatever the file size says."""
+    def cannot(why) -> ResearchError:
+        return ResearchError(f"cannot read {path}: {why}")
     try:
-        if p.stat().st_size > smbf_store.MAX_JSON_BYTES:
-            raise ResearchError(f"{path} is larger than the JSON cap")
-        return json.loads(p.read_text(encoding="utf-8"))
+        st = os.lstat(path)
+    except (OSError, ValueError) as exc:
+        raise cannot(getattr(exc, "strerror", None) or exc) from None
+    if stat.S_ISLNK(st.st_mode) or getattr(os.path, "isjunction", lambda _p: False)(path):
+        raise cannot("a link is not followed: give the path of the file itself")
+    if not stat.S_ISREG(st.st_mode):
+        raise cannot("not a regular file (a folder, a device or a pipe)")
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError as exc:
-        raise ResearchError(f"cannot read {path}: {exc.strerror or exc}") from None
+        raise cannot(exc.strerror or exc) from None
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise cannot("not a regular file (a folder, a device or a pipe)")
+        try:
+            return fh.read(cap + 1)
+        except OSError as exc:
+            raise cannot(exc.strerror or exc) from None
+
+
+def _load_json_arg(path: str):
+    data = _read_file(path, smbf_store.MAX_JSON_BYTES)
+    if len(data) > smbf_store.MAX_JSON_BYTES:
+        raise ResearchError(f"{path} is larger than the JSON cap")
+    try:
+        return json.loads(data.decode("utf-8"))
     except (ValueError, RecursionError):
         raise ResearchError(f"{path} is not valid JSON") from None
 
@@ -1483,13 +1590,7 @@ def _dispatch(a, http_get, search, clock) -> int:
         if a.ignore_robots:
             eng.ignore_robots = True
             print("NOTE: robots.txt is not read or obeyed for this call (--ignore-robots).", file=sys.stderr)
-        out = []
-        for u in a.url:
-            try:
-                out.append(eng.fetch(u, a.subq, a.kind))
-            except BudgetExceeded as exc:
-                out.append({"stopped": str(exc), "url": u})
-                break
+        out = eng.fetch_urls(a.url, a.subq, a.kind)
         if a.query:
             out += eng.fetch_results(a.query, a.limit, a.subq, a.kind)
         if not a.url and not a.query:
@@ -1497,11 +1598,8 @@ def _dispatch(a, http_get, search, clock) -> int:
         _emit({"fetched": out})
         return 0 if any("source" in o for o in out) else 1
     elif a.cmd == "add-text":
-        tf = Path(a.text_file)
-        try:
-            text = tf.read_text(encoding="utf-8", errors="replace")[:smbf_store.MAX_TEXT_CHARS * 2]
-        except OSError as exc:
-            raise ResearchError(f"cannot read {a.text_file}: {exc.strerror or exc}") from None
+        cap = smbf_store.MAX_TEXT_CHARS * 4                 # bytes: any 2 million characters of UTF-8 fit
+        text = _read_file(a.text_file, cap)[:cap].decode("utf-8", errors="replace")[:smbf_store.MAX_TEXT_CHARS * 2]
         _emit(eng.add_text(a.url, text, a.title, a.published, a.kind))
     elif a.cmd == "tag":
         meta = st.source_meta(a.source)
