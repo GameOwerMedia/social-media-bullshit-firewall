@@ -77,7 +77,10 @@ def follow(url, opener=None, host_check=None, method="GET", max_redirects=MAX_RE
             hop["location"] = loc
         chain.append(hop)
         if loc and 300 <= status < 400:
-            cur = urllib.parse.urljoin(cur, loc)
+            nxt = urllib.parse.urljoin(cur, loc)
+            if urllib.parse.urlsplit(cur).scheme.lower() == "https" and urllib.parse.urlsplit(nxt).scheme.lower() == "http":
+                raise PermissionError("refusing https-to-http redirect downgrade")
+            cur = nxt
             continue
         return chain, status, headers, body or b"", cur
     raise RuntimeError(f"more than {max_redirects} redirects")

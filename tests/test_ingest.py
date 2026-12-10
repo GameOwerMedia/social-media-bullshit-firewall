@@ -83,6 +83,14 @@ def test_private_hosts_are_refused():
     assert r["status"] == "REFUSED"
 
 
+def test_https_to_http_redirect_downgrade_is_refused():
+    web = FakeWeb({"https://example.com/go": (302, {"Location": "http://example.com/go"}, ""),
+                   "http://example.com/go": (200, {"content-type": "text/plain"}, "forged page")})
+    r = I.fetch_page("https://example.com/go", opener=web, host_check=allow_all)
+    assert r["status"] == "REFUSED"
+    assert web.calls == [("GET", "https://example.com/go")]
+
+
 def test_redirect_to_private_host_is_refused():
     web = FakeWeb({"https://example.com/go": (302, {"Location": "http://169.254.169.254/latest"}, "")})
 
