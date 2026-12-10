@@ -935,9 +935,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="check one name on the named sites (needs --acknowledge-opt-in)")
-    c.add_argument("--name", required=True, help="the one exact account name (no lists, wildcards, e-mail addresses or files)")
+    c.add_argument("--name", required=True, action="append", help="the one exact account name (no lists, wildcards, e-mail addresses or files); "
+                   "given more than once it is refused, never reduced to the last one")
     c.add_argument("--site", action="append", required=True, metavar="ID", help="site id; repeat for up to %d sites; see 'sites'" % MAX_SITES_PER_RUN)
-    c.add_argument("--purpose", required=True, help="the public claim this check is meant to verify (stored only in the report)")
+    c.add_argument("--purpose", required=True, action="append", help="the public claim this check is meant to verify (stored only in the report); "
+                   "give it once")
     c.add_argument("--acknowledge-opt-in", action="store_true", help="confirm that the user asked for this one-name check")
     c.add_argument("--format", choices=("json", "text"), default="json")
     s = sub.add_parser("sites", help="list the sites in the pinned rule file (offline)")
@@ -983,7 +985,12 @@ def main(argv=None, *, http_get=None, env=None, stdout=None, stderr=None, now=No
         if fetch is None:
             fetch = _reference_fetcher()   # a repo that vendors this module injects its own fetcher instead
         if args.cmd == "check":
-            rep = check_username(args.name, args.site, acknowledge_opt_in=args.acknowledge_opt_in, purpose=args.purpose,
+            if len(args.name) != 1:     # argparse would otherwise keep the last one and check it: refuse before any request
+                raise GuardrailRefusal("BAD_NAME", f"one name per call: --name was given {len(args.name)} times; "
+                                                   "run one check for one name")
+            if len(args.purpose) != 1:
+                raise GuardrailRefusal("PURPOSE_REQUIRED", f"state one purpose: --purpose was given {len(args.purpose)} times")
+            rep = check_username(args.name[0], args.site, acknowledge_opt_in=args.acknowledge_opt_in, purpose=args.purpose[0],
                                  http_get=fetch, rules=rl, env=env, now=now, clock=clock, sleep=sleep)
             if args.format == "text":
                 print(_fmt_text(rep), file=stdout)

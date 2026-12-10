@@ -778,3 +778,35 @@ def test_cli_selftest_runs_with_acknowledgement():
     rules = mini_rules(("github",))
     code, out, _ = cli(["selftest", "--site", "github", "--acknowledge-opt-in"], selftest_net(rules), rules=rules)
     assert code == 0 and json.loads(out)["passed"] is True
+
+
+@pytest.mark.parametrize("argv", [
+    ["--name", "github", "--name", "gitlab"],
+    ["--name=github", "--name", "gitlab"],
+    ["--name", "github", "--name", "github"],
+    ["--na", "github", "--name", "gitlab"],                       # an abbreviated option is the same option
+])
+def test_cli_repeated_name_is_refused_before_any_request(argv):
+    net = FakeNet()
+    out, err = io.StringIO(), io.StringIO()
+    code = h.main(["check", *argv, "--site", "github", "--site", "gitlab", "--purpose", PURPOSE, "--acknowledge-opt-in"],
+                  http_get=net, stdout=out, stderr=err, now=now, env={})
+    assert code == 2 and "BAD_NAME" in err.getvalue() and "one name per call" in err.getvalue() and out.getvalue() == ""
+    assert net.calls == []
+
+
+def test_cli_repeated_purpose_is_refused_before_any_request():
+    net = FakeNet()
+    out, err = io.StringIO(), io.StringIO()
+    code = h.main(["check", "--name", "github", "--site", "github", "--purpose", PURPOSE, "--purpose", PURPOSE + " again", "--acknowledge-opt-in"],
+                  http_get=net, stdout=out, stderr=err, now=now, env={})
+    assert code == 2 and "PURPOSE_REQUIRED" in err.getvalue() and net.calls == []
+
+
+def test_cli_one_name_still_works():
+    rule = RULES["by_id"]["github"]
+    net = net_with(rule, 200, '{"login": "fixtureowl"}', name="fixtureowl")
+    out, err = io.StringIO(), io.StringIO()
+    code = h.main(["check", "--name", "fixtureowl", "--site", "github", "--purpose", PURPOSE, "--acknowledge-opt-in"],
+                  http_get=net, stdout=out, stderr=err, now=now, env={}, clock=Clock(), sleep=lambda s: None)
+    assert code == 0 and json.loads(out.getvalue())["results"][0]["state"] == "EXISTS"
