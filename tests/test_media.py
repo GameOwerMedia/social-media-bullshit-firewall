@@ -136,7 +136,7 @@ def test_tool_status_lists_every_optional_tool(monkeypatch):
     assert st["exiftool"]["present"] is False
 
 
-def _fake_rapidocr(monkeypatch, has_models):
+def _fake_rapidocr(monkeypatch, has_models, lazy_download=False):
     """A stand-in with the part of rapidocr that matters: it fetches a model through DownloadFile when the file is missing."""
     import sys
     import types
@@ -169,6 +169,8 @@ def _fake_rapidocr(monkeypatch, has_models):
                 DownloadFile._make_http_request("https://models.example.com/det.onnx")
 
         def __call__(self, path):
+            if lazy_download:
+                DownloadFile._make_http_request("https://models.example.com/rec.onnx")
             return types.SimpleNamespace(txts=["fictional text"])
     top.RapidOCR = RapidOCR
     return DownloadFile
@@ -180,6 +182,14 @@ def test_ocr_does_not_download_models_unless_allowed(monkeypatch):
     r = ME.ocr_images(["a.png"])
     assert r["status"] == "ERROR" and "does not download models" in r["note"] and df.fetched == []
     assert df.__dict__["_make_http_request"].__func__.__name__ == "_make_http_request"  # the hook is put back
+
+
+def test_ocr_blocks_lazy_model_downloads_during_ocr_call(monkeypatch):
+    """The download blocker must stay installed while engine(file) runs, then be restored."""
+    df = _fake_rapidocr(monkeypatch, has_models=True, lazy_download=True)
+    r = ME.ocr_images(["a.png"])
+    assert r["status"] == "ERROR" and "does not download models" in r["note"] and df.fetched == []
+    assert df.__dict__["_make_http_request"].__func__.__name__ == "_make_http_request"
 
 
 def test_ocr_with_installed_models_works_and_the_opt_in_allows_a_download(monkeypatch):

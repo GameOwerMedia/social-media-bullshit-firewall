@@ -125,3 +125,44 @@ def test_the_proxy_is_closed_after_the_download(monkeypatch, tmp_path):
     finally:
         s.close()
     assert connected is False
+
+
+def test_non_ascii_and_huge_digit_ports_reply_403_without_crashing(monkeypatch):
+    monkeypatch.setattr(socket.socket, "connect", REAL_CONNECT)
+    with CG.GuardedProxy(resolver=_public, connector=lambda *a: (_ for _ in ()).throw(AssertionError("must not connect"))) as g:
+        host, port = g.url.rsplit("//", 1)[1].split(":")
+        for raw_port in (b"\xb2", b"4" * 5000):
+            s = socket.socket()
+            s.settimeout(10)
+            try:
+                s.connect((host, int(port)))
+                s.sendall(b"CONNECT cdn.example.com:" + raw_port + b" HTTP/1.1\r\nHost: cdn.example.com\r\n\r\n")
+                status = s.recv(512).split(b"\r\n", 1)[0]
+            finally:
+                s.close()
+            assert b" 403 " in status, raw_port[:16]
+    assert len(g.refused) == 2
+
+
+def test_download_clip_refuses_and_deletes_files_even_when_yt_dlp_exits_zero(monkeypatch, tmp_path):
+    """If yt-dlp exits 0 and writes files after the proxy refused another hop (e.g. a subtitle), delete them and return REFUSED."""
+    monkeypatch.setattr(socket.socket, "connect", REAL_CONNECT)
+    monkeypatch.setattr(ME, "find_tool", lambda name: "/fake/yt-dlp")
+    keep = tmp_path / "keep.txt"
+    keep.write_text("unrelated", encoding="utf-8")
+    clip = tmp_path / "vid.mp4"
+    sub = tmp_path / "vid.en.vtt"
+
+    def run(cmd, timeout=60, env=None, cwd=None):
+        cmd = list(map(str, cmd))
+        proxy = cmd[cmd.index("--proxy") + 1]
+        status, s = _connect_via(proxy, "169.254.169.254:443")
+        s.close()
+        assert " 403 " in status
+        clip.write_bytes(b"video")
+        sub.write_text("WEBVTT", encoding="utf-8")
+        return 0, str(clip) + "\n", ""
+    r = ME.download_clip("https://video.example.com/v/3", tmp_path, run=run, host_check=lambda h: (True, ""),
+                         resolver=_public, connector=lambda *a: (_ for _ in ()).throw(AssertionError("must not connect")))
+    assert r["status"] == "REFUSED" and r["refused_by_guard"] and "169.254.169.254" in r["refused_by_guard"][0]
+    assert not clip.exists() and not sub.exists() and keep.exists()

@@ -65,11 +65,15 @@ class _Handler(socketserver.BaseRequestHandler):
                 server.refused.append(f"not CONNECT: {line[:80]}")
                 return _reply(client, 403, "only HTTPS tunnels are allowed through the SMBF clip guard")
             host, _, port_s = parts[1].rpartition(":")
-            if not port_s.isdigit() or int(port_s) not in ALLOWED_PORTS:
+            try:
+                port = int(port_s) if port_s.isascii() and port_s.isdigit() else -1
+            except ValueError:
+                port = -1
+            if port not in ALLOWED_PORTS:
                 server.refused.append(f"port: {parts[1][:80]}")
                 return _reply(client, 403, "port not allowed")
             try:
-                upstream = smbf_net.connect_public(host, int(port_s), 30, resolver=server.resolver, connector=server.connector)
+                upstream = smbf_net.connect_public(host, port, 30, resolver=server.resolver, connector=server.connector)
             except PermissionError as e:
                 server.refused.append(f"{host}: {e}")
                 return _reply(client, 403, "refused: " + str(e)[:120])

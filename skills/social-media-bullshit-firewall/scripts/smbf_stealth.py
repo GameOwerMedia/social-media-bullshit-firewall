@@ -21,9 +21,9 @@ schemes and non-public hosts are aborted, which also covers redirects.
 The guard fails CLOSED. If it cannot be installed (this Scrapling version has no `page_setup`, `page.route` raises, or the
 callback is never run), the browser tier does not run and no page is returned: Scrapling itself only logs an error when
 `page_setup` raises and then navigates anyway, so the worker closes the page and takes the context offline in that case,
-and discards whatever the fetch returned. An error inside the request handler aborts that request. Residual risk, stated
-plainly: the browser resolves names itself, so the per-request check cannot pin the connection (see docs/ethics-and-limits.md);
-the plain fetch path pins it.
+and discards whatever the fetch returned. An error inside the request handler aborts that request. Both tiers also run
+through the local host-guard proxy (smbf_clipguard.GuardedProxy), which resolves each host once and connects only to the
+checked public address; if the proxy refused any hop, the page is discarded.
 
 Adapted from the sibling AIBF's fetch_scrapling_stealth (aibf_trace.py; see NOTICE.md); no code is imported.
 """
@@ -35,6 +35,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
+import smbf_clipguard
 import smbf_net
 import smbf_tools as T
 
@@ -80,15 +81,9 @@ def _allowed_url(url, resolver=None):
 
 def make_route_guard(resolver=None):
     """Playwright route handler: abort every request to a non-http(s) scheme or a non-public host. Any error aborts."""
-    cache = {}
-
     def handler(route):
         try:
-            url = route.request.url
-            host = urlsplit(url).hostname or ""
-            if host not in cache:
-                cache[host] = _allowed_url(url, resolver)
-            ok = cache[host] if urlsplit(url).scheme in ("http", "https") else _allowed_url(url, resolver)
+            ok = _allowed_url(route.request.url, resolver)
         except Exception:  # fail closed: a guard that cannot decide does not let the request through
             ok = False
         try:
@@ -115,70 +110,90 @@ def _go_offline(page):
             pass
 
 
-def worker_fetch(url, *, stealthy_cls=None, fetcher_cls=None, resolver=None):
+def worker_fetch(url, *, stealthy_cls=None, fetcher_cls=None, resolver=None, connector=None):
     """Runs inside the worker. Returns the result dict; never raises."""
     if not _allowed_url(url, resolver) or urlsplit(url).scheme not in ("http", "https"):
         return {"ok": False, "error": "refused: not a public http(s) URL"}
     errors = []
-    try:
-        if stealthy_cls is None:
-            from scrapling.fetchers import StealthyFetcher as stealthy_cls
-        guard = make_route_guard(resolver)
-        state = {"installed": False}
+    with smbf_clipguard.GuardedProxy(resolver=resolver, connector=connector) as guard:
+        try:
+            if stealthy_cls is None:
+                from scrapling.fetchers import StealthyFetcher as stealthy_cls
+            route_guard = make_route_guard(resolver)
+            state = {"installed": False}
 
-        def page_setup(page):
-            try:
-                page.route("**/*", guard)
-                state["installed"] = True
-            except Exception:
-                _go_offline(page)  # Scrapling logs an exception here and navigates anyway: stop it
-                raise
-        opts = dict(headless=True, network_idle=True, timeout=60000, solve_cloudflare=False,
-                    hide_canvas=True, block_webrtc=True, page_setup=page_setup)
-        page = None
-        for drop in ([], ["hide_canvas", "block_webrtc"]):  # page_setup is never dropped: no guard, no browser
-            try:
-                page = stealthy_cls.fetch(url, **{k: v for k, v in opts.items() if k not in drop})
-                break
-            except TypeError as e:
-                if "page_setup" in str(e):
-                    return {"ok": False, "tier": "browser", "notes": errors,
-                            "error": "refused: this Scrapling version has no page_setup, so the request guard cannot be installed"}
-        if page is None:
-            raise RuntimeError("StealthyFetcher.fetch accepted none of the option sets")
-        if not state["installed"]:
-            return {"ok": False, "tier": "browser", "notes": errors,
-                    "error": "refused: the request guard was not installed, the browser result was discarded"}
-        final = str(getattr(page, "url", "") or url)
-        if not _allowed_url(final, resolver):
-            return {"ok": False, "tier": "browser", "error": "refused: the browser ended on a non-public host"}
-        return {"ok": True, "tier": "browser", "backend": BACKEND_BROWSER, "status": getattr(page, "status", None),
-                "final_url": final, "html": _page_html(page)[:MAX_HTML], "solve_cloudflare": False, "headless": True,
-                "cookies_reused": False, "notes": errors}
-    except Exception as e:  # browser missing, timeout, crash: try the TLS-impersonating client next
-        errors.append(f"browser tier failed: {type(e).__name__}: {str(e)[:160]}")
-    try:
-        if fetcher_cls is None:
-            from scrapling.fetchers import Fetcher as fetcher_cls
-        cur = url
-        for _ in range(MAX_REDIRECTS + 1):
-            if not _allowed_url(cur, resolver) or urlsplit(cur).scheme not in ("http", "https"):
-                return {"ok": False, "tier": "impersonate", "error": "refused: redirect to a non-public host", "notes": errors}
-            page = fetcher_cls.get(cur, impersonate="chrome", stealthy_headers=True, follow_redirects=False, timeout=30)
-            loc = None
-            try:
-                loc = (getattr(page, "headers", None) or {}).get("location") or (getattr(page, "headers", None) or {}).get("Location")
-            except AttributeError:
-                loc = None
-            if loc and 300 <= int(getattr(page, "status", 0) or 0) < 400:
-                cur = urljoin(cur, loc)
-                continue
-            return {"ok": True, "tier": "impersonate", "backend": BACKEND_IMPERSONATE, "status": getattr(page, "status", None),
-                    "final_url": cur, "html": _page_html(page)[:MAX_HTML], "solve_cloudflare": False, "headless": False,
+            def page_setup(page):
+                try:
+                    page.route("**/*", route_guard)
+                    state["installed"] = True
+                except Exception:
+                    _go_offline(page)  # Scrapling logs an exception here and navigates anyway: stop it
+                    raise
+            opts = dict(headless=True, network_idle=True, timeout=60000, solve_cloudflare=False,
+                        hide_canvas=True, block_webrtc=True, page_setup=page_setup, proxy=guard.url)
+            page = None
+            for drop in ([], ["hide_canvas", "block_webrtc"]):  # page_setup and proxy are never dropped: no guard, no browser
+                try:
+                    page = stealthy_cls.fetch(url, **{k: v for k, v in opts.items() if k not in drop})
+                    break
+                except TypeError as e:
+                    if "page_setup" in str(e):
+                        return {"ok": False, "tier": "browser", "notes": errors,
+                                "error": "refused: this Scrapling version has no page_setup, so the request guard cannot be installed"}
+                    if "proxy" in str(e):
+                        return {"ok": False, "tier": "browser", "notes": errors,
+                                "error": "refused: this Scrapling version has no proxy option, so the pinned guard cannot be installed"}
+            if guard.refused:
+                refused = list(guard.refused)
+                return {"ok": False, "tier": "browser", "refused_by_guard": refused[:5], "notes": errors,
+                        "error": "refused: the browser tried to reach a disallowed host or port: " + "; ".join(refused[:3])}
+            if page is None:
+                raise RuntimeError("StealthyFetcher.fetch accepted none of the option sets")
+            if not state["installed"]:
+                return {"ok": False, "tier": "browser", "notes": errors,
+                        "error": "refused: the request guard was not installed, the browser result was discarded"}
+            final = str(getattr(page, "url", "") or url)
+            if not _allowed_url(final, resolver):
+                return {"ok": False, "tier": "browser", "error": "refused: the browser ended on a non-public host"}
+            return {"ok": True, "tier": "browser", "backend": BACKEND_BROWSER, "status": getattr(page, "status", None),
+                    "final_url": final, "html": _page_html(page)[:MAX_HTML], "solve_cloudflare": False, "headless": True,
                     "cookies_reused": False, "notes": errors}
-        return {"ok": False, "tier": "impersonate", "error": "too many redirects", "notes": errors}
-    except Exception as e:
-        errors.append(f"impersonate tier failed: {type(e).__name__}: {str(e)[:160]}")
+        except Exception as e:  # browser missing, timeout, crash: try the TLS-impersonating client next
+            if guard.refused:
+                refused = list(guard.refused)
+                return {"ok": False, "tier": "browser", "refused_by_guard": refused[:5], "notes": errors,
+                        "error": "refused: the browser tried to reach a disallowed host or port: " + "; ".join(refused[:3])}
+            errors.append(f"browser tier failed: {type(e).__name__}: {str(e)[:160]}")
+        try:
+            if fetcher_cls is None:
+                from scrapling.fetchers import Fetcher as fetcher_cls
+            cur = url
+            for _ in range(MAX_REDIRECTS + 1):
+                if not _allowed_url(cur, resolver) or urlsplit(cur).scheme not in ("http", "https"):
+                    return {"ok": False, "tier": "impersonate", "error": "refused: redirect to a non-public host", "notes": errors}
+                page = fetcher_cls.get(cur, impersonate="chrome", stealthy_headers=True, follow_redirects=False, timeout=30, proxy=guard.url)
+                if guard.refused:
+                    refused = list(guard.refused)
+                    return {"ok": False, "tier": "impersonate", "refused_by_guard": refused[:5], "notes": errors,
+                            "error": "refused: a connection was refused by the host guard: " + "; ".join(refused[:3])}
+                loc = None
+                try:
+                    loc = (getattr(page, "headers", None) or {}).get("location") or (getattr(page, "headers", None) or {}).get("Location")
+                except AttributeError:
+                    loc = None
+                if loc and 300 <= int(getattr(page, "status", 0) or 0) < 400:
+                    cur = urljoin(cur, loc)
+                    continue
+                return {"ok": True, "tier": "impersonate", "backend": BACKEND_IMPERSONATE, "status": getattr(page, "status", None),
+                        "final_url": cur, "html": _page_html(page)[:MAX_HTML], "solve_cloudflare": False, "headless": False,
+                        "cookies_reused": False, "notes": errors}
+            return {"ok": False, "tier": "impersonate", "error": "too many redirects", "notes": errors}
+        except Exception as e:
+            if guard.refused:
+                refused = list(guard.refused)
+                return {"ok": False, "tier": "impersonate", "refused_by_guard": refused[:5], "notes": errors,
+                        "error": "refused: a connection was refused by the host guard: " + "; ".join(refused[:3])}
+            errors.append(f"impersonate tier failed: {type(e).__name__}: {str(e)[:160]}")
     return {"ok": False, "error": "; ".join(errors)[:400], "notes": errors}
 
 

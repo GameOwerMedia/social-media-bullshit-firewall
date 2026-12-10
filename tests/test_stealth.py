@@ -295,3 +295,92 @@ def test_the_browser_worker_gets_no_api_keys_and_no_proxy(monkeypatch, tmp_path)
     env = seen["env"]
     assert key not in env and "HTTP_PROXY" not in env and "SMBF_JUDGE_A" not in env
     assert env["PYTHONUTF8"] == "1" and "PATH" in env or sys.platform == "win32"
+
+
+def test_route_guard_does_not_cache_allow_decisions():
+    class Req:
+        def __init__(self, url):
+            self.url = url
+
+    class Route:
+        def __init__(self, url):
+            self.request, self.done = Req(url), None
+
+        def continue_(self):
+            self.done = "continue"
+
+        def abort(self):
+            self.done = "abort"
+    answers = [[(2, 1, 6, "", ("93.184.216.34", 0))], [(2, 1, 6, "", ("127.0.0.1", 0))]]
+    calls = []
+
+    def resolver(host, port):
+        calls.append(host)
+        return answers[min(len(calls) - 1, 1)]
+    guard = ST.make_route_guard(resolver)
+    r1, r2 = Route("https://rebind.example.com/a"), Route("https://rebind.example.com/b")
+    guard(r1)
+    guard(r2)
+    assert r1.done == "continue" and r2.done == "abort" and len(calls) == 2
+
+
+def _connect_proxy(proxy_url, target):
+    import socket
+    host, port = proxy_url.rsplit("//", 1)[1].split(":")
+    s = socket.socket()
+    s.settimeout(10)
+    try:
+        s.connect((host, int(port)))
+        s.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode("ascii"))
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        return data.split(b"\r\n", 1)[0].decode("latin-1")
+    finally:
+        s.close()
+
+
+def test_both_tiers_use_guarded_proxy_and_discard_on_refused_hop():
+    rebind = lambda host, port: [(2, 1, 6, "", ("93.184.216.34" if port is None else "127.0.0.1", 0))]
+    no_connect = lambda *a: (_ for _ in ()).throw(AssertionError("must not connect"))
+
+    class BrowserViaProxy:
+        seen = []
+
+        @classmethod
+        def fetch(cls, url, **kw):
+            cls.seen.append(kw)
+            kw["page_setup"](FakePage())
+            status = _connect_proxy(kw["proxy"], "rebind.example.com:443")
+            assert " 403 " in status
+            return Page(url, "<html><body>should be discarded</body></html>")
+    r = ST.worker_fetch("https://rebind.example.com/post", stealthy_cls=BrowserViaProxy, resolver=rebind, connector=no_connect)
+    assert BrowserViaProxy.seen[0]["proxy"].startswith("http://127.0.0.1:")
+    assert r["ok"] is False and r["tier"] == "browser" and r.get("refused_by_guard")
+
+    class NoProxyStealthy:
+        @classmethod
+        def fetch(cls, url, **kw):
+            if "proxy" in kw:
+                raise TypeError("fetch() got an unexpected keyword argument 'proxy'")
+            return Page(url, "<html>unguarded</html>")
+    r_np = ST.worker_fetch(POST, stealthy_cls=NoProxyStealthy, resolver=PUBLIC)
+    assert r_np["ok"] is False and "proxy" in r_np["error"]
+
+    class FetcherViaProxy:
+        seen = []
+
+        @classmethod
+        def get(cls, url, **kw):
+            cls.seen.append(kw)
+            status = _connect_proxy(kw["proxy"], "rebind.example.com:443")
+            assert " 403 " in status
+            return Page(url, "<html><body>should be discarded</body></html>")
+    FakeStealthy.fail = True
+    r2 = ST.worker_fetch("https://rebind.example.com/post", stealthy_cls=FakeStealthy, fetcher_cls=FetcherViaProxy,
+                         resolver=rebind, connector=no_connect)
+    assert FetcherViaProxy.seen[0]["proxy"].startswith("http://127.0.0.1:")
+    assert r2["ok"] is False and r2["tier"] == "impersonate" and r2.get("refused_by_guard")

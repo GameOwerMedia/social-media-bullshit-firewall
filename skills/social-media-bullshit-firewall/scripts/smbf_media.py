@@ -75,7 +75,7 @@ def read_exif(path, run=smbf_proc.run) -> dict:
     tool = find_tool("exiftool")
     if not tool:
         return {"status": "MISSING", "note": "exiftool not installed: metadata signals skipped"}
-    code, out, err = run([tool, "-json", "-G1", "-a", "-u", "-api", "largefilesupport=1", str(path)], 60)
+    code, out, err = run([tool, "-json", "-G1", "-a", "-u", "-api", "largefilesupport=1", str(Path(path).resolve())], 60)
     if code != 0 and not out.strip():
         return {"status": "ERROR", "note": f"exiftool failed (exit {code}): {(err or '').strip()[:150]}"}
     try:
@@ -94,7 +94,7 @@ def read_c2pa(path, run=smbf_proc.run) -> dict:
     tool = find_tool("c2patool")
     if not tool:
         return {"status": "MISSING", "note": "c2patool not installed: provenance check skipped"}
-    code, out, err = run([tool, str(path)], 60)
+    code, out, err = run([tool, str(Path(path).resolve())], 60)
     text = (out or "") + "\n" + (err or "")
     try:
         manifest = json.loads(out)
@@ -156,8 +156,9 @@ def download_clip(url, outdir, run=smbf_proc.run, host_check=None, resolver=None
     tool = find_tool("yt-dlp")
     if not tool:
         return {"status": "MISSING", "note": "yt-dlp not installed: clip download skipped"}
-    outdir = Path(outdir)
+    outdir = Path(outdir).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
+    before = {p.resolve() for p in outdir.iterdir()}
     with smbf_clipguard.GuardedProxy(resolver=resolver, connector=connector) as guard:
         cmd = [tool, "--ignore-config", "--proxy", guard.url, "--no-playlist", "--no-warnings", "--max-filesize", "200M",
                "-f", "best[height<=720]/best",
@@ -166,7 +167,21 @@ def download_clip(url, outdir, run=smbf_proc.run, host_check=None, resolver=None
         code, out, err = run(cmd, 600)
         refused = list(guard.refused)
     files = [ln.strip() for ln in (out or "").splitlines() if ln.strip() and Path(ln.strip()).exists()]
-    if refused and (code != 0 or not files):
+    if refused:
+        for f in files:
+            p = Path(f)
+            try:
+                rp = p.resolve()
+                if rp.is_relative_to(outdir) and rp not in before and p.is_file():
+                    p.unlink()
+            except OSError:
+                pass
+        for p in list(outdir.iterdir()):
+            try:
+                if p.resolve() not in before and p.is_file():
+                    p.unlink()
+            except OSError:
+                pass
         return {"status": "REFUSED", "refused_by_guard": refused[:5],
                 "note": "a connection yt-dlp tried to make was refused by the host guard (non-public address, plain http or a "
                         "port that is not allowed): " + "; ".join(refused[:3])}
@@ -183,9 +198,9 @@ def extract_frames(video, outdir, max_frames=12, run=smbf_proc.run) -> dict:
     tool = find_tool("ffmpeg")
     if not tool:
         return {"status": "MISSING", "files": [], "note": "ffmpeg not installed: frames skipped"}
-    outdir = Path(outdir)
+    outdir = Path(outdir).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
-    cmd = [tool, "-hide_banner", "-loglevel", "error", "-y", "-i", str(video), "-vf",
+    cmd = [tool, "-hide_banner", "-loglevel", "error", "-y", "-i", str(Path(video).resolve()), "-vf",
            "select='gt(scene,0.3)+eq(n,0)',scale='min(1280,iw)':-2", "-fps_mode", "vfr", "-frames:v", str(max_frames),
            str(outdir / "frame_%03d.png")]
     code, _, err = run(cmd, 300)
@@ -216,37 +231,41 @@ def _block_ocr_downloads():
 
 
 def ocr_images(files, engine=None) -> dict:
-    note = None
-    if engine is None:
-        if importlib.util.find_spec("rapidocr") is None:
-            return {"status": "MISSING", "text": "", "note": "rapidocr not installed: OCR skipped"}
-        restore = None if os.environ.get("SMBF_OCR_ALLOW_DOWNLOAD") == "1" else _block_ocr_downloads()
-        if restore is None and os.environ.get("SMBF_OCR_ALLOW_DOWNLOAD") != "1":
-            note = "this rapidocr version has no download hook SMBF can close: if its models are not installed it may fetch them"
-        try:
-            from rapidocr import RapidOCR
-            engine = RapidOCR()
-        except Exception as e:
-            blocked = "download blocked" in str(e) or type(e).__name__ == "DownloadFileException"
-            return {"status": "ERROR", "text": "",
-                    "note": ("rapidocr needs a model that is not installed and SMBF does not download models (set SMBF_OCR_ALLOW_DOWNLOAD=1 to allow it)"
-                             if blocked else f"rapidocr could not start: {type(e).__name__}")}
-        finally:
-            if restore:
-                restore()
-    parts = []
-    for f in files[:20]:
-        try:
-            res = engine(str(f))
-            txts = getattr(res, "txts", None)
-            if txts is None and isinstance(res, tuple):
-                txts = [r[1] for r in (res[0] or [])]
-            line = " ".join(str(t) for t in (txts or []) if str(t).strip())
-            if line:
-                parts.append(f"[{Path(f).name}] {line}")
-        except Exception as e:
-            parts.append(f"[{Path(f).name}] OCR error: {type(e).__name__}")
-    return {"status": "OK", "text": "\n".join(parts)[:20000], "tool": "rapidocr", **({"note": note} if note else {})}
+    note, restore = None, None
+    try:
+        if engine is None:
+            if importlib.util.find_spec("rapidocr") is None:
+                return {"status": "MISSING", "text": "", "note": "rapidocr not installed: OCR skipped"}
+            restore = None if os.environ.get("SMBF_OCR_ALLOW_DOWNLOAD") == "1" else _block_ocr_downloads()
+            if restore is None and os.environ.get("SMBF_OCR_ALLOW_DOWNLOAD") != "1":
+                note = "this rapidocr version has no download hook SMBF can close: if its models are not installed it may fetch them"
+            try:
+                from rapidocr import RapidOCR
+                engine = RapidOCR()
+            except Exception as e:
+                blocked = "download blocked" in str(e) or type(e).__name__ == "DownloadFileException"
+                return {"status": "ERROR", "text": "",
+                        "note": ("rapidocr needs a model that is not installed and SMBF does not download models (set SMBF_OCR_ALLOW_DOWNLOAD=1 to allow it)"
+                                 if blocked else f"rapidocr could not start: {type(e).__name__}")}
+        parts = []
+        for f in files[:20]:
+            try:
+                res = engine(str(f))
+                txts = getattr(res, "txts", None)
+                if txts is None and isinstance(res, tuple):
+                    txts = [r[1] for r in (res[0] or [])]
+                line = " ".join(str(t) for t in (txts or []) if str(t).strip())
+                if line:
+                    parts.append(f"[{Path(f).name}] {line}")
+            except Exception as e:
+                if "download blocked" in str(e) or type(e).__name__ == "DownloadFileException":
+                    return {"status": "ERROR", "text": "",
+                            "note": "rapidocr needs a model that is not installed and SMBF does not download models (set SMBF_OCR_ALLOW_DOWNLOAD=1 to allow it)"}
+                parts.append(f"[{Path(f).name}] OCR error: {type(e).__name__}")
+        return {"status": "OK", "text": "\n".join(parts)[:20000], "tool": "rapidocr", **({"note": note} if note else {})}
+    finally:
+        if restore:
+            restore()
 
 
 def transcribe(path, model_factory=None) -> dict:

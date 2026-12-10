@@ -92,3 +92,35 @@ def test_child_programs_get_a_whitelisted_environment_without_keys(monkeypatch):
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.com:3128")
     code, out, err = smbf_proc.run([sys.executable, "-c", f"import os; print(os.environ.get('{name}'), os.environ.get('HTTPS_PROXY'))"], 30)
     assert code == 0 and out.strip() == "None None", (out, err)
+
+
+def test_run_defaults_cwd_to_a_fresh_empty_directory():
+    import os
+    from pathlib import Path
+    code, out, err = smbf_proc.run([sys.executable, "-c", "import os; print(os.getcwd()); print(len(os.listdir('.')))"], 30)
+    assert code == 0, err
+    lines = out.strip().splitlines()
+    assert len(lines) == 2 and lines[1] == "0"
+    child_cwd = Path(lines[0]).resolve()
+    assert child_cwd != Path(os.getcwd()).resolve() and not child_cwd.exists()
+
+
+def test_windows_kill_tree_uses_system32_taskkill(monkeypatch):
+    import os
+    import types
+    seen = []
+    monkeypatch.setattr(smbf_proc.sys, "platform", "win32")
+    monkeypatch.setenv("SystemRoot", r"C:\FakeWin")
+    monkeypatch.setattr(smbf_proc.subprocess, "run", lambda cmd, **kw: (seen.append(cmd), types.SimpleNamespace(returncode=0))[1])
+    assert smbf_proc.kill_tree(4242) is True
+    assert seen and seen[0][0] == os.path.join(r"C:\FakeWin", "System32", "taskkill.exe")
+
+
+def test_run_kills_and_waits_when_kill_tree_fails(monkeypatch, tmp_path):
+    pidfile = tmp_path / "child.pid"
+    monkeypatch.setattr(smbf_proc, "kill_tree", lambda pid: False)
+    script = "import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\ntime.sleep(30)\n"
+    code, out, err = smbf_proc.run([sys.executable, "-c", script, str(pidfile)], 2)
+    assert code == 124 and "timed out" in err
+    assert pidfile.exists() and pidfile.read_text().strip().isdigit()
+    assert not _alive(int(pidfile.read_text().strip()))
