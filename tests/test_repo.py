@@ -162,6 +162,12 @@ def test_ci_is_lean_pinned_and_fails_when_the_engine_does_not_run():
     assert "tests/test_engine_smoke.py" in run and "SKIPPED" in run and "exit 1" in run
     assert "sha256sum -c" in "\n".join(step.get("run", "") for step in jobs["gitleaks"]["steps"])
     assert not any("macos" in str(job.get("runs-on", "")).lower() or "macos" in str(job.get("strategy", "")).lower() for job in jobs.values())
+    runs = [step.get("run", "") for step in jobs["test"]["steps"]]
+    assert any("unittest discover -s tests/research" in r for r in runs), "the research set (unittest) must run in CI"
+    assert any(r.strip().endswith("pytest -q -rs tests/reach") for r in runs), "the reach set (pytest) must run in CI"
+    assert any("--ignore=tests/research" in r and "--ignore=tests/reach" in r for r in runs), "the rest of the suite must run in CI"
+    installed = " ".join(step.get("run", "") for step in jobs["install"]["steps"])
+    assert installed.count("handle doctor") == 2 and installed.count("read sources") == 2, "both installers must smoke-run the new commands"
     dependabot = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
     assert {u["package-ecosystem"] for u in dependabot["updates"]} == {"github-actions", "pip"}
 
@@ -232,3 +238,13 @@ def test_the_readme_example_files_exist_and_the_demo_note_has_the_documented_out
     for name in ("plan.json", "results.json", "page.txt", "evidence.json", "note.md", "report.json"):
         assert (d / name).is_file(), name
         assert f"$D/{name}" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_both_core_test_sets_are_whole():
+    """The research set (unittest cases) and the reach set (pytest) keep their size: a deleted test shows here."""
+    import subprocess
+    for folder, want in (("research", 117), ("reach", 686)):
+        out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", f"tests/{folder}"],
+                             capture_output=True, text=True, cwd=str(ROOT), timeout=300).stdout
+        got = int(re.search(r"(\d+) tests? collected", out).group(1))
+        assert got >= want, (folder, got, want)
