@@ -61,11 +61,21 @@ def test_gate_report_raises_when_section_id_missing(tmp_path, monkeypatch):
 
     def corrupted_gate(*args, **kwargs):
         out = real_run_gate(*args, **kwargs)
-        out["gated_report"] = out["gated_report"].replace("-C1", "-WRONG", 1)
+        import re
+        # the section heading is "## <token> <ordinal>": a changed ordinal means a section was lost or moved
+        out["gated_report"] = re.sub(r"^(## [a-z]{12}) a$", r"\1 zz", out["gated_report"], count=1, flags=re.M)
         return out
 
     monkeypatch.setattr(GT, "run_gate", corrupted_gate)
     with pytest.raises(GT.GateError, match="lost a claim section"):
+        AN.gate_report(rep, store)
+
+
+def test_gate_report_refuses_two_claims_with_one_id(tmp_path):
+    store = _make_run(tmp_path)
+    rep = _gateable_report(cid="C1")
+    rep["claims"].append(dict(rep["claims"][0]))
+    with pytest.raises(GT.GateError, match="share one id"):
         AN.gate_report(rep, store)
 
 
