@@ -9,4 +9,4 @@
   (ClaimReview), reverse-image leads.
 - 0.4: more optional page-text backends (Peektopus, Lightpanda) in AIBF's order; screenshot fallback.
 - Later: evaluation set of fictional and public cases with expected verdicts; calibration of the weights and
-  thresholds with the owner.
+  thresholds with the maintainers.

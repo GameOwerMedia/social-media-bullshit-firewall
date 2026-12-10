@@ -3,7 +3,7 @@
 
 Anything that sends footage out or costs money (a VLM or Gemini request, an --env-file, a model download on first use)
 raises OnlineBlocked unless the environment variable SMBF_TEARDOWN_ALLOW_ONLINE is 1. SMBF sets it only when the user
-passes --teardown-allow-online, and that needs the owner's yes for the specific job.
+passes --teardown-allow-online, and that needs the user's yes for the specific job.
 """
 from __future__ import annotations
 
@@ -22,9 +22,9 @@ def allowed() -> bool:
 
 def require_online(what: str) -> None:
     if not allowed():
-        raise OnlineBlocked(f"blocked (offline module): {what}. It needs --teardown-allow-online and the owner's yes for this job.")
+        raise OnlineBlocked(f"blocked (offline module): {what}. It needs --teardown-allow-online and the user's yes for this job.")
 
 
 def require_online_cli(what: str) -> None:
     if not allowed():
-        raise SystemExit(f"rea-video (SMBF module): blocked: {what}. It needs --teardown-allow-online and the owner's yes for this job.")
+        raise SystemExit(f"rea-video (SMBF module): blocked: {what}. It needs --teardown-allow-online and the user's yes for this job.")

@@ -2,8 +2,8 @@
 
 Social Media Bullshit Firewall (SMBF), Copyright 2026 OverJK, Apache License 2.0 (see LICENSE and the short NOTICE). Name and logo: see TRADEMARKS.md.
 
-SMBF imports no code from its sibling projects. Patterns were read from local read-only copies and re-written
-or adapted here. Each one is listed with its source path.
+SMBF imports no code from its sibling projects. Their public repositories were read, and patterns were re-written or
+adapted here. Each one is listed with its source path.
 
 ## AI Influencer Bullshit Firewall (AIBF)
 
@@ -31,7 +31,7 @@ cookies or profile, and states "stealth: on" and the backend in every report.
 
 ## Fake News Bullshit Firewall (FNBF)
 
-Source: a sibling project of the same author (not published yet), read only.
+Source: https://github.com/GameOwerMedia/fake-news-bullshit-firewall (same author), read only.
 
 | Pattern | FNBF source | SMBF file |
 |---|---|---|
@@ -48,7 +48,7 @@ Source: a sibling project of the same author (not published yet), read only.
 - Typical engagement rates per account size are rough starting values from public industry benchmarks (nano, micro, mid, macro
   tiers); no data set is copied.
 - Data comes only from official public APIs under their terms: Bluesky public AppView (`public.api.bsky.app`), Mastodon instance
-  APIs, YouTube Data API v3 (the owner's key). X API v2 `public_metrics` is read by the agent's own tools, not by SMBF.
+  APIs, YouTube Data API v3 (the user's own key). X API v2 `public_metrics` is read by the agent's own tools, not by SMBF.
 - Social Blade data copied by hand into a follower history must credit Social Blade with a link, as its terms ask; SMBF never
   crawls Social Blade. Third-party audit results (for example HypeAuditor, Modash) are recorded by a person, shown and not scored.
 
@@ -66,13 +66,40 @@ carries a notice on its first line and is listed in `vendor/rea-video/MODIFICATI
 author's sponsor), the vendor installer, the Capsule Cinema bridge, tests, docs and i18n of the upstream repository.
 The SMBF adapter is `scripts/smbf_teardown.py`; see docs/video-teardown.md. The pin is not updated without a new audit.
 
+## Models the video teardown can fetch (referenced, never bundled)
+
+No model file is part of this repository or of any release. The video teardown runs offline by default and uses a model only
+when you put the file in the folder you chose (`SMBF_TEARDOWN_MODELS`); the module downloads one only after
+`--teardown-allow-online` for that job. Each model has its own licence, and some are not free for commercial use or need
+attribution or share-alike, so read the licence before you use a model, and do not assume SMBF's Apache-2.0 covers it.
+The table says what was read on 2026-12-10 (the licence page or model card named in the last column was opened);
+"not checked" means it was not opened and nothing is claimed.
+
+| Model (used for) | Licence of the file or card | Where it was read |
+|---|---|---|
+| `UVR-MDX-NET-Inst_HQ_3.onnx` (voice and music split) | MIT, with a request to credit UVR; the hosting repository `TRvlvr/model_repo` has no licence file of its own | Ultimate Vocal Remover README, section "License" (github.com/Anjok07/ultimatevocalremovergui) |
+| `bandit-v2-multi.onnx` (BandIt v2, speech, music and effects split) | **CC BY-SA 4.0**: attribution and share-alike; the ONNX file is a third-party conversion of the Zenodo checkpoint | release notes `separator-models-v1` of github.com/xuankhanh/MediaDownloader and Zenodo record 12701995 |
+| `face_detection_yunet_2023mar.onnx` (face count) | MIT (the model folder's LICENSE) | github.com/opencv/opencv_zoo, `models/face_detection_yunet/LICENSE` |
+| SenseVoice small, int8 sherpa-onnx conversion (speech to text) | FunASR Model Open Source License Agreement (model-name and attribution requirements; the official weights allow commercial use under it). The conversion's own card: not checked | github.com/FunAudioLLM/SenseVoice README, "License"; Hugging Face card FunAudioLLM/SenseVoiceSmall (`license: other`) |
+| Silero VAD (voice activity) | MIT | github.com/snakers4/silero-vad, LICENSE |
+| pyannote segmentation 3.0, sherpa-onnx conversion (speaker turns) | MIT for the original model; the conversion's card: not checked | Hugging Face card pyannote/segmentation-3.0 |
+| 3D-Speaker CAM++ (speaker embeddings) | code Apache-2.0; the weights' own card: not checked | github.com/3DSpeaker/3D-Speaker README, "License" |
+| Vosk small streaming Bengali, sherpa-onnx conversion (optional `--asr-lang bn`) | Apache-2.0 | Hugging Face card alphacep/vosk-model-small-streaming-bn |
+| PP-OCR text recognition models (RapidOCR, PaddleOCR) | Apache-2.0, converted ONNX files under the same terms | github.com/RapidAI/RapidOCR README, "License" and github.com/PaddlePaddle/PaddleOCR |
+| Whisper models through faster-whisper (`--speech`) | MIT | Hugging Face card Systran/faster-whisper-base |
+
+The vendored package also ships a text catalogue of many other models (video generators, segmenters, separators, speech
+recognisers such as Wan, HunyuanVideo, SAM 2, demucs and whisperX) in `vendor/rea-video/rea_video/capabilities/`. It is
+documentation data: SMBF does not call, download or run any model named there, and their licences (several are
+non-commercial) were **not checked**.
+
 ## External programs (called, not included)
 
 - onnxruntime (MIT), opencv-python-headless (Apache-2.0), numpy (BSD-3-Clause), Pillow (HPND), PyYAML (MIT), videomd (see its
   package) and rapidocr (Apache-2.0): installed in the SMBF venv for the video teardown, not part of this repository.
-  The cached models used by rea-video (UVR MDX-Net, BandIt v2, YuNet) are not part of this repository either.
+  The cached models used by rea-video are not part of this repository either; see the table above.
 
-- maigret 0.6.7 (soxoj/maigret, MIT), a pinned install, called through its wrapper only.
+- maigret (soxoj/maigret, MIT), any install you point `SMBF_MAIGRET` at (0.6.7 was the version tested), called as a subprocess only.
 - exiftool 13.67 (Phil Harvey, Perl Artistic or GPL), called as a subprocess only, never linked or bundled here.
 - c2patool 0.27.23 (contentauth/c2pa-rs, MIT or Apache-2.0), called as a subprocess.
 - yt-dlp (Unlicense), ffmpeg (LGPL/GPL build), called as subprocesses.

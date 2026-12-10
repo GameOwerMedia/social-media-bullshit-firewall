@@ -65,7 +65,7 @@ import smbf_stealth as ST  # noqa: E402
 import smbf_teardown as TD  # noqa: E402
 import smbf_verify as V  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 PLATFORMS = {"x.com": "x", "twitter.com": "x", "facebook.com": "facebook", "fb.watch": "facebook", "instagram.com": "instagram",
              "tiktok.com": "tiktok", "youtube.com": "youtube", "youtu.be": "youtube", "linkedin.com": "linkedin",
              "threads.net": "threads", "threads.com": "threads", "reddit.com": "reddit", "bsky.app": "bluesky",
@@ -582,12 +582,12 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--ocr", action="store_true", help="OCR of images and frames with rapidocr")
     c.add_argument("--speech", action="store_true", help="transcript of video or audio with faster-whisper (the model must be cached)")
     c.add_argument("--teardown", action="store_true", help="take the post's video apart shot by shot (vendored rea-video, offline, minutes of CPU); evidence, not a verdict. Off by default")
-    c.add_argument("--teardown-allow-online", dest="teardown_allow_online", action="store_true", help="OFF by default: allows what sends footage out or costs money (VLM, model downloads). Needs the owner's yes for this job")
+    c.add_argument("--teardown-allow-online", dest="teardown_allow_online", action="store_true", help="OFF by default: allows what sends footage out or costs money (VLM, model downloads). Needs the user's yes for this job")
     c.add_argument("--rating", action="store_true", help="add an INFLUENCER RATING (0-100, its own scale) of the post's author; needs --public")
     c.add_argument("--author", help="the author's handle for --rating (else subject.author_handle)")
     c.add_argument("--rating-platform", dest="rating_platform")
     c.add_argument("--rating-input", dest="rating_input", help="rating input JSON (docs/influencer-rating.md), e.g. X API public_metrics from the agent's tools")
-    c.add_argument("--rating-online", dest="rating_online", action="store_true", help="fetch the author's public numbers from an allowed public API (Bluesky, Mastodon, YouTube with the owner's key)")
+    c.add_argument("--rating-online", dest="rating_online", action="store_true", help="fetch the author's public numbers from an allowed public API (Bluesky, Mastodon, YouTube with the user's own key)")
     c.add_argument("--public", action="store_true", help="I confirm the author is a public account (creator, brand, outlet, public figure)")
     c.add_argument("--out")
     c.add_argument("--json", action="store_true")
@@ -644,12 +644,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--package", help="an existing rea-video package folder (after 'smbf rea review' and 'apply-review'): rebuild the report from it without decomposing again")
     s.add_argument("--out")
     s.add_argument("--compare-with", dest="compare_with", help="teardown JSON or report.json of another video: lists keyframes that also appear there (recycled footage candidate)")
-    s.add_argument("--teardown-allow-online", dest="teardown_allow_online", action="store_true", help="OFF by default: allows what sends footage out or costs money. Needs the owner's yes for this job")
+    s.add_argument("--teardown-allow-online", dest="teardown_allow_online", action="store_true", help="OFF by default: allows what sends footage out or costs money. Needs the user's yes for this job")
     s.add_argument("--json", action="store_true")
     s.add_argument("--lang", choices=("en", "pl"), default="en")
     s.set_defaults(fn=cmd_teardown)
     s = sub.add_parser("rea", help="a follow-up command of the vendored rea-video (summary, review, apply-review, tiles, frames, moments, videomd, pdf); offline")
-    s.add_argument("--teardown-allow-online", dest="teardown_allow_online", action="store_true", help="OFF by default; needs the owner's yes for this job")
+    s.add_argument("--teardown-allow-online", dest="teardown_allow_online", action="store_true", help="OFF by default; needs the user's yes for this job")
     s.add_argument("rea_args", nargs=argparse.REMAINDER, help="for example: review <package>   |   apply-review <package> --by agent")
     s.set_defaults(fn=cmd_rea)
     s = sub.add_parser("rating", help="INFLUENCER RATING (0-100 risk, its own scale) of a PUBLIC account from public numbers; evidence, not a verdict")
@@ -661,7 +661,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--x-posts", dest="x_posts", help="X API v2 timeline JSON with public_metrics")
     s.add_argument("--history", help="follower history JSON: {source, history: [{date, followers}]}")
     s.add_argument("--comments", help="comment sample JSON: {source, comments: [{handle, text}]}")
-    s.add_argument("--online", action="store_true", help="fetch from an allowed public API: Bluesky, Mastodon, YouTube (owner's key in SMBF_YOUTUBE_API_KEY)")
+    s.add_argument("--online", action="store_true", help="fetch from an allowed public API: Bluesky, Mastodon, YouTube (the user's own key in SMBF_YOUTUBE_API_KEY)")
     s.add_argument("--judge-a", dest="judge_a")
     s.add_argument("--family-a", dest="family_a")
     s.add_argument("--judge-b", dest="judge_b")

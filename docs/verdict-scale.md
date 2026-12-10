@@ -35,7 +35,7 @@ says. AI-generation signals are listed as evidence with a confidence, in two nam
 ## BULLSHIT LEVEL (0 to 999)
 
 The report header is **BULLSHIT LEVEL: N / 999** followed by "A meme scale built from named parts, not a
-verdict." Template: `BULLSHIT LEVEL: N / 999`. `LEVEL_MAX = 999` in `smbf_score.py`; the scale is the owner's
+verdict." Template: `BULLSHIT LEVEL: N / 999`. `LEVEL_MAX = 999` in `smbf_score.py`; the scale is a project
 decision for SMBF (AIBF uses 0-9999, FNBF 0-999).
 
 ### Parts
@@ -52,7 +52,7 @@ Verdict points (taken from FNBF): TRUE 0, MOSTLY_TRUE 100, UNVERIFIABLE 250, MIX
 MOSTLY_FALSE 750, FALSE 1000; UNREACHABLE is counted separately and adds nothing. Opinions, predictions, satire
 and questions add nothing. Draft claims (`"researched": false`) add nothing until they are researched.
 
-### AI text and AI media (owner's decision, 2026-12-09)
+### AI text and AI media (decision of 2026-12-09)
 
 Text and media are scored apart, so a strong image signal cannot lift a weak text signal and the reverse. Each
 signal in the report has a `modality` (`text` or `media`). Per part:
@@ -123,7 +123,7 @@ gemini 0.35, lower 0.35) x 10 = 3.5, fact checks and AI content unknown. Known w
 
 ### Open decisions
 
-- The weights 700/150/150 are starting values; the AI maxima (50 + 50) and the 0.60 threshold are the owner's decision.
+- The weights 700/150/150 are starting values; the AI maxima (50 + 50) and the 0.60 threshold are a project decision.
 - Whether a valid C2PA manifest that says the content was created by AI should count alone (now: it is one
   strong signal, 0.90).
 - Whether to add verdict bands (for example a label from 650 up); there are none now, on purpose.

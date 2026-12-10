@@ -16,7 +16,7 @@ Thanks for helping. Keep changes small and focused.
    anywhere in this repository.
 6. The engine in `skills/social-media-bullshit-firewall/scripts/` needs Python 3.11+ and the standard library only.
    Extras (`mcp`, `media`, `stealth`, `teardown`) stay optional and are found through their environment
-   variables or PATH, never through a hard-coded path. Everything runs on Windows, macOS and Linux.
+   variables or PATH, never through a hard-coded path. Everything is meant to run on Windows, macOS and Linux; CI covers Windows and Linux only, so say in a pull request if you changed anything that depends on the operating system (paths, processes, the installers).
 7. SMBF is read-only. Never add code that posts, likes, follows, sends messages or otherwise writes to a social
    platform, or that logs in to one. Public data only: no bypassing a login, paywall or CAPTCHA, `--stealth` stays
    opt-in, and no doxxing of private persons. Every change keeps the hard rules in `skills/social-media-bullshit-firewall/SKILL.md`

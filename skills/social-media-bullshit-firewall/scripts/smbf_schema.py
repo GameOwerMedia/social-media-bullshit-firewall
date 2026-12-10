@@ -14,7 +14,7 @@ Rules the validator enforces (docs/verdict-scale.md):
   - no field may hold a poster's IP address: it is not public and SMBF never tries to get it;
   - a handle lookup must be opt-in and about a public handle;
   - a video teardown (rea-video, see smbf_teardown.py) is evidence: its signals carry a confidence in [0, 1] and never a
-    verdict, and an online run must carry the warning that it needs the owner's yes for that job;
+    verdict, and an online run must carry the warning that it needs the user's yes for that job;
   - an influencer rating (smbf_rating.py, smbf.rating/1, its own 0-100 risk scale) is about a public account only, every
     part with data names its source and retrieval date, a part without data is UNKNOWN (never zero), and an interpretive
     part is VERIFIED only by two judges of different model families.
@@ -257,7 +257,7 @@ def validate(report) -> list:
             if not isinstance(vt.get("online"), bool):
                 errs.append("video_teardown.online must be true or false: the report must say plainly whether the teardown ran online")
             elif vt["online"] and not vt.get("warnings"):
-                errs.append("video_teardown ran online: it needs a warning that this requires the owner's yes for that job")
+                errs.append("video_teardown ran online: it needs a warning that this requires the user's yes for that job")
             for k, s in enumerate(vt.get("signals") or []):
                 where = f"video_teardown.signals[{k}]"
                 if not isinstance(s, dict) or not s.get("signal"):

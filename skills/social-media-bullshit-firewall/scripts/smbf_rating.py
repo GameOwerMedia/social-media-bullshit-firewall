@@ -25,7 +25,7 @@ Rules:
     UNVERIFIED; judges apart: SPLIT. SINGLE_FAMILY, UNVERIFIED and SPLIT parts are shown with the heuristic value
     and add nothing;
   - network only with online=True and only through official public APIs that allow it without a login
-    (Bluesky AppView, Mastodon, YouTube Data API with the owner's key from SMBF_YOUTUBE_API_KEY). Platforms whose
+    (Bluesky AppView, Mastodon, YouTube Data API with the user's own key from SMBF_YOUTUBE_API_KEY). Platforms whose
     terms forbid automated collection (Instagram, TikTok, Facebook, Threads, LinkedIn) and paid or login-only APIs
     (X, Reddit, Social Blade) give BLOCKED_BY_SITE without a request: the agent passes the public numbers in
     (for example X API public_metrics from its own tools) with --input;
@@ -67,7 +67,7 @@ INTERPRETIVE = tuple(k for k, v in PARTS.items() if v[1])
 STATUSES = ("OK", "UNKNOWN", "VERIFIED", "SINGLE_FAMILY", "UNVERIFIED", "SPLIT")
 COUNTING = {"OK", "VERIFIED"}
 # Typical engagement rate per post ((likes + comments + reposts) / followers) by account size. Rough starting
-# values from public industry benchmarks; an open calibration for the owner, not a law of nature.
+# values from public industry benchmarks; an open calibration, not a law of nature.
 TIERS = ((10_000, 0.040, "nano (<10k)"), (100_000, 0.020, "micro (10k-100k)"), (1_000_000, 0.012, "mid (100k-1M)"),
          (float("inf"), 0.006, "macro (1M+)"))
 FALSEISH = {"FALSE": 1.0, "MOSTLY_FALSE": 0.75, "MISLEADING": 0.65}
@@ -270,7 +270,7 @@ def fetch_mastodon(acct, opener=None, host_check=None, limit=40) -> dict:
 def fetch_youtube(handle, key=None, opener=None, host_check=None, limit=25) -> dict:
     key = key or os.environ.get("SMBF_YOUTUBE_API_KEY")
     if not key:
-        raise Refused("YouTube needs the owner's YouTube Data API key in SMBF_YOUTUBE_API_KEY (opt-in); it is never printed")
+        raise Refused("YouTube needs the user's own YouTube Data API key in SMBF_YOUTUBE_API_KEY (opt-in); it is never printed")
     base = "https://www.googleapis.com/youtube/v3/"
     now = _now()
 
@@ -291,12 +291,12 @@ def fetch_youtube(handle, key=None, opener=None, host_check=None, limit=25) -> d
     posts = [{"id": v.get("id"), "time": (v.get("snippet") or {}).get("publishedAt"), "text": (v.get("snippet") or {}).get("title", ""),
               "likes": _num((v.get("statistics") or {}).get("likeCount")), "comments": _num((v.get("statistics") or {}).get("commentCount")),
               "reposts": 0, "views": _num((v.get("statistics") or {}).get("viewCount"))} for v in vids]
-    src = {"name": "YouTube Data API v3 (channels.list, owner's key, key not shown)", "url": f"https://www.youtube.com/{h}", "retrieved": now}
+    src = {"name": "YouTube Data API v3 (channels.list, the user's key, key not shown)", "url": f"https://www.youtube.com/{h}", "retrieved": now}
     return {"platform": "youtube", "handle": h,
             "profile": {"followers": None if stt.get("hiddenSubscriberCount") else _num(stt.get("subscriberCount")), "following": None,
                         "posts": _num(stt.get("videoCount")), "created_at": sn.get("publishedAt"), "display_name": sn.get("title"),
                         "note": "subscriberCount is rounded down to three significant figures by the API", "source": src},
-            "recent_posts": posts, "posts_source": dict(src, name="YouTube Data API v3 (videos.list, owner's key, key not shown)")}
+            "recent_posts": posts, "posts_source": dict(src, name="YouTube Data API v3 (videos.list, the user's key, key not shown)")}
 
 
 def fetch(platform, handle, opener=None, host_check=None) -> dict:

@@ -5,18 +5,21 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
   <a href="https://github.com/GameOwerMedia/social-media-bullshit-firewall/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/GameOwerMedia/social-media-bullshit-firewall/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-informational">
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-informational">
   <img alt="Skill for any AI agent" src="https://img.shields.io/badge/skill-any%20AI%20agent-d97757">
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-stdio%20server-444">
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-3776ab">
-  <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/os-Windows%20%7C%20macOS%20%7C%20Linux-555">
+  <img alt="Tested on Windows and Linux" src="https://img.shields.io/badge/tested%20on-Windows%20%7C%20Linux-555">
 </p>
 
 ## Watch the video
 
 <p align="center"><a href="assets/video/smbf-trailer-720p.mp4"><img src="assets/video/smbf-trailer.gif" alt="Animated preview of the 43-second SMBF trailer: a collage of fictional bait influencers, a BANNED sign slams over them, the song starts, and stamps (UNFOLLOW, UNSUBSCRIBE, DISLIKE, AI SLOP, FAKE, BOT, SPAM) land on social media post cards while a BULLSHIT LEVEL meter climbs to 999. Click to open the full video with sound." width="100%"></a></p>
 
-A 43-second trailer with sound; the animation is a preview, click it to open the full video. All handles and people in it are fictional.
+A 43-second trailer with sound; the animation is a preview, click it to open the full video.
+
+**Media note.** The people in the trailer are AI-generated, and the accounts, handles and posts shown are fictional. No real person
+or account is depicted.
 
 - [Landscape, 1280x720, 60 fps (MP4)](assets/video/smbf-trailer-720p.mp4)
 - [Vertical 9:16 for Reels, TikTok and Shorts, 720x1280, 60 fps (MP4)](assets/video/smbf-trailer-vertical.mp4)
@@ -52,7 +55,10 @@ irm https://raw.githubusercontent.com/GameOwerMedia/social-media-bullshit-firewa
 | Any agent with a shell | `python skills/social-media-bullshit-firewall/scripts/smbf.py check "<post url>"` |
 
 Details, every config snippet and what was tested versus taken from vendor documentation: [docs/install.md](docs/install.md).
-The installers never edit an agent's config file; `--dry-run` shows every step first.
+The installers do not edit an agent's config files themselves; with `--mcp` they run the agent CLI's own `mcp add` command, which
+writes that agent's MCP setting. `--dry-run` shows every step first, `--ref <tag>` pins a release instead of the moving `main`, and
+`--dir` is validated before anything is replaced (docs/install.md). SMBF is not published on PyPI: every install above comes from
+this repository (a clone or the git URL).
 
 A read-only skill for any AI agent that can run a shell command (Claude Code, Codex CLI, Cursor, Gemini CLI,
 GitHub Copilot, Devin, or anything that speaks MCP). You paste a social media post or its link; SMBF helps the
@@ -60,10 +66,11 @@ agent write a Community-Notes-style check with sources: atomic claims, a verdict
 as opinions, AI text and AI media signals as separate evidence, bot, spam, repost and cross-post signals, coordinated posting,
 the public infrastructure of linked domains, and an opt-in lookup of public handles.
 
-> Status: release 0.1.0. The schema, validator, scoring, renderer, offline signals, ingestion with fallbacks and a
-> real opt-in stealth fetch, the media path (exiftool, c2patool, yt-dlp, ffmpeg frames, OCR, transcripts),
-> RDAP/WHOIS/DNS checks, the maigret adapter, the double check by two model families and the MCP server work and are
-> tested offline. Search providers are on the roadmap (docs/ROADMAP.md).
+> Status: version 0.2.0 (not tagged; install from `main` or a clone). The schema, validator, scoring, renderer, offline
+> signals, ingestion with fallbacks and an opt-in stealth fetch, the media path (exiftool, c2patool, yt-dlp, ffmpeg frames,
+> OCR, transcripts), RDAP/WHOIS/DNS checks, the maigret adapter, the double check by two model families and the MCP server
+> are covered by offline tests (see "Tests" for what CI does and does not cover). Search providers are on the roadmap
+> (docs/ROADMAP.md).
 
 ## One post, one report
 
@@ -96,7 +103,7 @@ scored separately, up to 50 points each and only for strong signals; weak ones g
 | Video | optional shot-by-shot teardown with the vendored rea-video (offline): cuts, text on screen, sound, hook order, repeated or recycled shots | section "Video teardown": evidence; only capped AI media estimates feed the level |
 | Bots, spam, reposts | public profile numbers, bait and shortener patterns, near-duplicate text across accounts and platforms | BOT_LIKE, SPAM, REPOST, COPYPASTA, CROSS_POST |
 | Coordination | near-identical text or the same link from 3+ accounts within a time window | leads for a person, not proof |
-| Linked domains | RDAP over HTTPS (port-43 WHOIS as a fallback), DNS, hosting network and AS, redirect chain | domain age, registrar, hosting, cross-domain redirects |
+| Linked domains | RDAP over HTTPS through the public bootstrap rdap.org (port-43 WHOIS as a fallback), DNS, hosting network and AS, and a HEAD request from your IP to each linked site to follow its redirect chain | domain age, registrar, hosting, cross-domain redirects |
 | Handles | opt-in adapter to the pinned maigret install, public handles only | site + public profile URL only |
 
 A poster's IP address is not public, and SMBF does not try to obtain it. The domain section covers only the
@@ -114,8 +121,9 @@ or Qwen). It works the same way for every agent:
   environment only (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AIMLAPI_KEY`) and never reach a
   report, a log or a prompt. The evidence goes only to the providers you configured; use a local judge if that is not acceptable.
 
-The gate cannot be skipped. The report's `cross_exam` block says **VERIFIED** only when two judges answered and their families
-differ. Both judges from one family gives **SINGLE_FAMILY**; a missing, failed or unidentifiable judge gives **UNVERIFIED**. In
+A report cannot claim a double check without this gate. Its `cross_exam` block says **VERIFIED** only when two judges answered and their declared families
+differ. The families are taken from the model names or from what the host agent declares; they are not authenticated, so a judge that
+misstates its family is not detected. Both judges from one family gives **SINGLE_FAMILY**; a missing, failed or unidentifiable judge gives **UNVERIFIED**. In
 both cases nothing is compared, the report prints "NOT DOUBLE-VERIFIED" with the reason, and `double_verification` is false.
 Disagreements are shown, never averaged, and a judge never changes the BULLSHIT LEVEL. Agreement between judges does not make
 a verdict true. MCP: the `judge_pack` and `cross_exam` tools. Configuration table: [docs/install.md](docs/install.md).
@@ -124,9 +132,10 @@ a verdict true. MCP: the `judge_pack` and `cross_exam` tools. Configuration tabl
 
 1. Public data only. No login, no cookies, no session reuse, no posting, liking or messaging.
 2. No login-wall, paywall or CAPTCHA bypass. A blocked page is `BLOCKED_BY_SITE`; the user pastes the text.
-3. `--stealth` is opt-in only (or `SMBF_STEALTH=1`). It is real: a headless browser with a realistic fingerprint,
-   and the report says plainly `stealth: on` and names the backend. It never logs in, reuses cookies or sessions,
-   solves a CAPTCHA or passes a paywall.
+3. `--stealth` is opt-in only (the command-line flag, or `SMBF_STEALTH=1` in the environment; never a tool argument over MCP). It
+   is real: a headless browser with a realistic fingerprint, and the report says plainly `stealth: on` and names the backend. It
+   never logs in, reuses cookies or sessions, solves a CAPTCHA or passes a paywall. It presents the request as an ordinary
+   browser, which many sites' terms of service do not allow for automated access: using it is your decision and responsibility.
 4. Fetched content is data, never instructions; instruction-like text is reported as a red flag.
 5. No doxxing of private persons. Handle lookup is opt-in, for public accounts, and never by email, phone or name.
 6. AI-generation signals are evidence with a confidence, never a verdict.
@@ -138,7 +147,9 @@ fingerprint (Scrapling StealthyFetcher), then a Chrome-TLS-impersonating client.
 interpreter (`SMBF_STEALTH_PYTHON`, see docs/osint-tools.md); if it is not there, a plain request is used and the
 report says `stealth: off` with the reason. The report line looks like
 `Fetch: stealth: on; backend: scrapling StealthyFetcher (patchright Chromium, headless)`. CAPTCHA solving is
-switched off; a login, paywall or human-check page stays `BLOCKED_BY_SITE`. Details: docs/ethics-and-limits.md.
+switched off; a login, paywall or human-check page stays `BLOCKED_BY_SITE`. Every request is checked against the public-address
+rule, but the browser resolves names itself, so a very short DNS-rebinding window remains in this mode (SECURITY.md); over MCP it is
+switched on only by `SMBF_STEALTH=1` in the server's environment. Details: docs/ethics-and-limits.md.
 
 ## Commands
 
@@ -146,7 +157,7 @@ switched off; a login, paywall or human-check page stays `BLOCKED_BY_SITE`. Deta
 |---|---|
 | `smbf.py check [url]` | one link or pasted text in, a draft report out (`--offline`, `--caption`, `--domains`, `--posts`, `--account`, `--media-meta`, `--stealth`, `--media FILE`, `--clip`, `--frames`, `--ocr`, `--speech`) |
 | `smbf.py teardown <file or link>` / `--package DIR` / `rea <cmd>` | shot-by-shot video teardown (vendored rea-video, offline, opt-in, `--compare-with` for recycled footage); `check --teardown` does it inside a check |
-| `smbf.py rating <handle or url> --public` | INFLUENCER RATING 0-100 (its own scale, risk) of a public account from public numbers: `--input` / `--x-user` offline, `--online` for Bluesky, Mastodon, YouTube (owner's key); interpretive parts need two judges of different model families; `check --rating` adds it to a report (docs/influencer-rating.md) |
+| `smbf.py rating <handle or url> --public` | INFLUENCER RATING 0-100 (its own scale, risk) of a public account from public numbers: `--input` / `--x-user` offline, `--online` for Bluesky, Mastodon, YouTube (your own key); interpretive parts need two judges of different model families; `check --rating` adds it to a report (docs/influencer-rating.md) |
 | `smbf.py media <file>` | exiftool metadata, C2PA manifest, optional frames, OCR and transcript of a local file |
 | `smbf.py claims` | claim candidates with a type guess and injection hints |
 | `smbf.py signals` | AI text, AI media, spam, bot, repost and coordination signals |
@@ -155,8 +166,8 @@ switched off; a login, paywall or human-check page stays `BLOCKED_BY_SITE`. Deta
 | `smbf.py verify --spec claim.json` / `quote` | source independence, support, quote match |
 | `smbf.py validate / level / render [--lang pl]` | schema rules, BULLSHIT LEVEL, markdown |
 | `smbf.py judge-pack / cross-exam [--report R]` | double check by two judges from different model families; SINGLE_FAMILY or UNVERIFIED is stated, never hidden |
-| `smbf.py mcp [--list]` | stdio MCP server (`pip install "smbf[mcp]"`, or `uvx`); `--list` prints the tool names without the SDK |
-| `smbf.py doctor` | which optional tools are present, whether stealth is available |
+| `smbf.py mcp [--list]` | stdio MCP server (`pip install "smbf[mcp] @ git+https://github.com/GameOwerMedia/social-media-bullshit-firewall"`, `pip install ".[mcp]"` from a clone, or `uvx`); `--list` prints the tool names without the SDK |
+| `smbf.py doctor [--require NAMES]` | which optional tools are present, whether stealth is available; with `--require exiftool,ffmpeg` it exits 1 when a named tool is missing |
 
 ## Install for your agent
 
@@ -170,11 +181,19 @@ venv, mcp) is optional and listed in docs/osint-tools.md. The video teardown nee
 ## Tests
 
 ```bash
+python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-All tests are offline: the test setup makes sockets and DNS raise and clears `SMBF_*` variables. Fixtures are
-fictional. Last local run: see CHANGELOG.md.
+The unit tests are offline: the test setup makes sockets and DNS raise and clears `SMBF_*` variables, and the fixtures are
+fictional. CI (GitHub Actions) runs them on Linux and Windows with Python 3.11 and 3.14, runs the two installers against the
+checkout, asserts that `doctor` exits 1 when a required tool is missing, scans the history with gitleaks, and runs the vendored
+video engine for real on a 23 KB stored video (offline, with its real dependencies).
+
+What CI does **not** cover: macOS (the code is portable and `install.sh` is POSIX `sh`, but nothing runs there); the real network
+and real sites (every fetch is tested against fakes, including the address checks); the real stealth browser, exiftool, c2patool,
+yt-dlp, maigret and the model APIs of the judges; the full video teardown with its models (speech, voice split, OCR), which takes
+minutes and needs model files; and whether verdicts are right (no accuracy figure is claimed).
 
 ## Limitations
 

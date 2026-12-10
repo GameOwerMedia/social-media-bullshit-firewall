@@ -153,14 +153,14 @@ def test_an_online_run_carries_the_warning_and_the_flag(monkeypatch, tmp_path):
     v.write_bytes(b"x")
     run = fake_run(bd())
     td = TD.teardown(v, tmp_path / "out", run=run, allow_online=True)
-    assert td["online"] is True and "owner's explicit yes" in td["warnings"][0]
+    assert td["online"] is True and "user's explicit yes" in td["warnings"][0]
     assert run.calls[0]["env"]["SMBF_TEARDOWN_ALLOW_ONLINE"] == "1"
     rep = valid_report()
     rep["video_teardown"] = td
     assert S.validate(rep) == []
     td2 = dict(td, warnings=[])
     rep["video_teardown"] = td2
-    assert any("owner's yes" in e for e in S.validate(rep))
+    assert any("user's yes" in e for e in S.validate(rep))
 
 
 def test_a_failed_engine_is_reported_not_raised(monkeypatch, tmp_path):
@@ -368,7 +368,7 @@ def test_vendored_gate_blocks_downloads_and_model_clients_offline(rea, tmp_path,
     assert vlm.make_client(tmp_path) is None
     with pytest.raises(SystemExit) as e:
         _offline.require_online_cli("--vlm")
-    assert "owner's yes" in str(e.value)
+    assert "user's yes" in str(e.value)
     monkeypatch.setenv("SMBF_TEARDOWN_ALLOW_ONLINE", "1")
     assert _offline.allowed()
     try:
@@ -384,7 +384,7 @@ def test_vendored_cli_refuses_vlm_and_env_file_offline(rea, tmp_path, capsys):
     for argv in (["decompose", "x.mp4", "-o", str(tmp_path / "o"), "--vlm"], ["--env-file", str(tmp_path / "e.env"), "probe", "x.mp4"]):
         with pytest.raises(SystemExit) as e:
             cli.main(argv)
-        assert "owner's yes" in str(e.value) or e.value.code not in (0, None)
+        assert "user's yes" in str(e.value) or e.value.code not in (0, None)
     with pytest.raises(SystemExit) as e:
         cli.main(["remake-run", "jobs.json"])
     assert e.value.code == 2  # the command is gone

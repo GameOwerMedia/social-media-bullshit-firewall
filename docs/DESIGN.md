@@ -47,9 +47,10 @@ as a meme, never as the verdict.
 Optional: `smbf_crossexam.py` is the double check by two judges from two different model families, the same for every agent.
 A judge is the host agent (it answers the judge pack and declares its family), a saved answer, or a model configured in the
 environment (anthropic, openai, google, xai, aimlapi, local; keys from the environment only, scrubbed from every error, never in
-a report). The gate has three outcomes and cannot be skipped: VERIFIED (two judges answered, two families), SINGLE_FAMILY (one
+a report). The gate has three outcomes and a report cannot claim a double check without it: VERIFIED (two judges answered, two families), SINGLE_FAMILY (one
 family twice: nothing is sent or compared) and UNVERIFIED (a judge is missing, failed or has an unknown family). Only VERIFIED sets
-`double_verification: true`; the schema rejects a block that pretends. Disagreements are flagged, never averaged, and a judge
+`double_verification: true`; the schema rejects a block that pretends. The families are declared or inferred from model names, not
+authenticated: a judge that misstates its family is not detected. Disagreements are flagged, never averaged, and a judge
 never changes the BULLSHIT LEVEL. `smbf_mcp.py` exposes the tools (including `judge_pack` and `cross_exam`) over stdio MCP.
 Install paths for each agent: docs/install.md.
 
@@ -128,14 +129,14 @@ dates and name servers. Personal fields in a WHOIS answer are never copied.
 
 ## Decisions
 
-Decided by the owner on 2026-12-09:
+Decided on 2026-12-09:
 
 - AI text and AI media are scored separately, up to 50 points each, only for strong signals (docs/verdict-scale.md).
 - SMBF keeps its own copy of the claim schema (no shared schema with FNBF).
 - Stealth is a real, documented, opt-in mode (this document, ethics-and-limits.md).
 - The media tools (exiftool, c2patool, yt-dlp, ffmpeg, rapidocr, faster-whisper) are installed and wired in.
 
-## Open decisions (for the owner)
+## Open decisions
 
 1. Weights of claims, account signals and coordination (700/150/150 are starting values).
 2. Detection thresholds (coordination: 3+ accounts within 6 h, Jaccard >= 0.7; bot-like: 72+ posts a day, ...).

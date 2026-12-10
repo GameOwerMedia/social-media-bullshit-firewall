@@ -130,7 +130,7 @@ def test_bluesky_adapter_with_a_fake_opener():
     assert R.validate(r) == []
 
 
-def test_youtube_needs_the_owners_key_and_never_shows_it():
+def test_youtube_needs_the_users_own_key_and_never_shows_it():
     assert R.fetch("youtube", "@fictional", opener=FakeWeb({}), host_check=allow_all)["status"] == "NEEDS_KEY"
     key = "FAKEKEY123456"
 
@@ -219,9 +219,9 @@ def test_render_shows_third_party_audits_unscored():
 
 
 def test_platform_from_urls():
-    assert R.platform_from("https://bsky.app/profile/nasa.gov") == ("bluesky", "nasa.gov")
-    assert R.platform_from("https://www.youtube.com/@NASA") == ("youtube", "@NASA")
-    assert R.platform_from("https://mastodon.social/@Gargron") == ("mastodon", "Gargron" + "@" + "mastodon.social")
+    assert R.platform_from("https://bsky.app/profile/fictional-creator.bsky.social") == ("bluesky", "fictional-creator.bsky.social")
+    assert R.platform_from("https://www.youtube.com/@FictionalChannel") == ("youtube", "@FictionalChannel")
+    assert R.platform_from("https://mastodon.example/@fictional_user") == ("mastodon", "fictional_user" + "@" + "mastodon.example")
     assert R.platform_from("https://www.instagram.com/someone/")[0] == "instagram"
     assert R.platform_from("someone", "tiktok") == ("tiktok", "someone")
 

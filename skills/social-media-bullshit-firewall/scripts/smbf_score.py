@@ -2,7 +2,7 @@
 
 A meme scale built from named parts, never the verdict itself: every point in the number can be
 traced to a part and its evidence, and the same report always gives the same number. The scale
-0..999 is the owner's decision for SMBF (the sibling AIBF uses 0..9999, FNBF uses 0..999).
+0..999 is a design decision of SMBF (the sibling AIBF uses 0..9999, FNBF uses 0..999).
 
 Parts:
   claims        researched FACT claims: verdict points weighted by centrality, plus manipulation flags (up to 700)
@@ -11,7 +11,7 @@ Parts:
   AI text       AI-generation signals of the text, scored on their own (up to 50, strong signals only)
   AI media      AI-generation signals of images, video and audio, scored on their own (up to 50, strong signals only)
 
-AI parts (owner's decision): text and media are separate named parts, each with its own evidence list
+AI parts (design decision): text and media are separate named parts, each with its own evidence list
 and combined confidence. Each adds at most 50 points and only when the combined confidence of its
 independent signals reaches AI_STRONG (0.60), for example media without a C2PA manifest plus visual
 artifacts, or several independent text signals. A weaker part is still listed with its evidence and
@@ -29,7 +29,7 @@ VERDICT_POINTS = {"TRUE": 0, "MOSTLY_TRUE": 100, "UNREACHABLE": 0, "UNVERIFIABLE
 MANIPULATION_POINTS = 100
 MANIPULATION_CAP = 300
 CLAIM_CAP = 1000
-# Starting values; claims, account and coordination are an open calibration for the owner (docs/verdict-scale.md).
+# Starting values; claims, account and coordination are an open calibration (docs/verdict-scale.md).
 WEIGHTS = {"claims": 700, "account": 150, "coordination": 150}
 AI_MAX = {"ai_text": 50, "ai_media": 50}
 AI_STRONG = 0.60

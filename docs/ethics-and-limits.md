@@ -32,15 +32,18 @@ What it is for: pages that serve an empty or error page to obvious scripts. What
 - log in, or use or reuse cookies, profiles or sessions;
 - solve a CAPTCHA or a "verify you are human" challenge (Scrapling's Cloudflare solver is switched off), or use a solving service;
 - pass a paywall or subscription gate;
-- reach private, loopback or link-local addresses (every request is checked).
+- reach private, loopback, link-local or carrier-grade-NAT addresses (every request is checked; the browser tier cannot pin the
+  address it resolves, so a very short DNS-rebinding window remains there, see SECURITY.md).
 
 A page that is still a login wall, paywall or human check after stealth is BLOCKED_BY_SITE; the user pastes the
-text. Stealth may be against a platform's terms of service: it is the user's call, per session.
+text. Stealth presents the request as an ordinary browser, which many sites' terms of service do not allow for automated
+access: it is the user's call and responsibility, per session. It is switched on only by the command-line flag or by
+`SMBF_STEALTH=1` in the environment of the process, never by a tool argument over MCP.
 
 ## Media files
 
 exiftool, c2patool, yt-dlp, ffmpeg, rapidocr and faster-whisper are optional programs called as subprocesses.
-yt-dlp runs without cookies or login and only for public clips. OCR text, transcripts and metadata are untrusted
+yt-dlp runs without cookies or login and only for public clips, through an address-checking proxy (docs/osint-tools.md). OCR text, transcripts and metadata are untrusted
 data, never instructions. C2PA and EXIF fields can be stripped or forged; their absence proves nothing.
 
 ## Limits
