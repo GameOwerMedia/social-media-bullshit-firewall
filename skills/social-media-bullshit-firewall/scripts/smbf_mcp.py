@@ -52,6 +52,7 @@ import contextlib
 import importlib.util
 import os
 import re
+import stat
 import sys
 import time
 from pathlib import Path
@@ -116,13 +117,48 @@ def check_post(url: str | None = None, text: str | None = None, offline: bool = 
         return {"report": rep, "markdown": R.render(rep)}
 
 
+MAX_MEDIA_BYTES = 4 * 1024 ** 3          # a local video or image to analyse: 4 GiB
+MAX_FINGERPRINT_BYTES = 8 * 1024 ** 2    # a saved teardown JSON given as compare_with: 8 MiB
+
+
+def _local_file(path, limit: int, what: str = "path"):
+    """The only door through which analyze_media and teardown_video open a path the caller gave. Returns (path, None) for one
+    regular file that can be read and is not larger than ``limit`` bytes, else (None, error dict) with a plain reason: no
+    traceback, no folder, no device or pipe, no symbolic link or junction (a link is never followed), no empty or odd text.
+    The file is read on this machine only; nothing here uploads it."""
+    def err(why):
+        return None, {"status": "ERROR", "note": f"{what}: {why}"}
+    if not isinstance(path, str) or not path.strip() or len(path) > 4096 or "\x00" in path:
+        return err("give one file path as text")
+    try:
+        st = os.lstat(path)
+    except (OSError, ValueError):
+        return err("no such file")
+    if stat.S_ISLNK(st.st_mode) or getattr(os.path, "isjunction", lambda _p: False)(path):
+        return err("a link is not followed: give the path of the file itself")
+    if not stat.S_ISREG(st.st_mode):
+        return err("not a regular file (a folder, a device or a pipe)")
+    if st.st_size > limit:
+        return err(f"the file is larger than the limit of {limit} bytes")
+    try:
+        with open(path, "rb"):
+            pass
+    except OSError:
+        return err("the file cannot be read")
+    return path, None
+
+
 def analyze_media(path: str, frames: bool = False, ocr: bool = False, speech: bool = False) -> dict:
     """Metadata (exiftool), C2PA manifest (c2patool) and, if asked, keyframes, OCR and a transcript of a LOCAL media file. AI media signals are evidence with a confidence, never a verdict. Every tool is optional."""
     import smbf_media as ME
     with contextlib.redirect_stdout(sys.stderr):
-        if not os.path.isfile(path):
-            return {"status": "ERROR", "note": "no such file"}
-        return ME.analyze(path, frames=frames, ocr=ocr, speech=speech)
+        path, bad = _local_file(path, MAX_MEDIA_BYTES)
+        if bad:
+            return bad
+        try:
+            return ME.analyze(path, frames=frames, ocr=ocr, speech=speech)
+        except Exception as e:  # noqa: BLE001 - a clean error for the caller, never a traceback
+            return {"status": "ERROR", "note": f"the analysis failed ({type(e).__name__})"}
 
 
 def teardown_video(path: str, compare_with: str | None = None) -> dict:
@@ -132,10 +168,18 @@ def teardown_video(path: str, compare_with: str | None = None) -> dict:
     import smbf
     import smbf_teardown as TD
     with contextlib.redirect_stdout(sys.stderr):
-        if not os.path.isfile(path):
-            return {"status": "ERROR", "note": "no such file"}
+        path, bad = _local_file(path, MAX_MEDIA_BYTES)
+        if bad:
+            return bad
+        if compare_with is not None:
+            compare_with, bad = _local_file(compare_with, MAX_FINGERPRINT_BYTES, "compare_with")
+            if bad:
+                return bad
         out = smbf.home() / "teardowns" / (dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "_" + smbf._slug(Path(path).stem))
-        td = TD.teardown(path, out / "teardown")
+        try:
+            td = TD.teardown(path, out / "teardown")
+        except Exception as e:  # noqa: BLE001 - a clean error for the caller, never a traceback
+            return {"status": "ERROR", "note": f"the teardown failed ({type(e).__name__})"}
         if compare_with and td.get("fingerprint"):
             try:
                 cmp = TD.compare_fingerprints(td["fingerprint"], TD.load_fingerprint(compare_with))
