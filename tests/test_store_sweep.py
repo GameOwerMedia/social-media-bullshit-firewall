@@ -1,5 +1,9 @@
 """The run store: two creators of one folder, a run that has content, and the quote check on lookalike characters. Offline; the
 two-writer test starts real processes."""
+import os
+import time
+from pathlib import Path
+
 import pytest
 
 import smbf_store as cs
@@ -44,3 +48,34 @@ def test_a_quote_cannot_start_or_end_inside_a_word_across_an_apostrophe_or_a_hyp
     assert cs.find_verbatim("He said 'hello there' to everyone", "hello there' to everyone") is not None
     assert cs.find_verbatim("The bridge—opened today and was long", "opened today and was") is not None       # a dash is not a joiner
     assert cs.find_verbatim("a well-known bridge opened", "well-known bridge opened") is not None
+
+
+def _busy_reads(monkeypatch, failures):
+    real = Path.read_text
+    state = {"left": failures, "calls": 0}
+
+    def read_text(self, *a, **k):
+        if self.name == "run.json":
+            state["calls"] += 1
+            if state["left"] > 0:
+                state["left"] -= 1
+                raise PermissionError(13, "the file is being replaced")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    return state
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the wait exists for Windows sharing violations")
+def test_a_run_file_that_is_being_replaced_is_waited_for(tmp_path, monkeypatch):
+    st = cs.RunStore.create(tmp_path / "run", "A question?")
+    state = _busy_reads(monkeypatch, 20)
+    assert st.meta()["question"] == "A question?" and state["calls"] == 21
+
+
+def test_a_run_file_that_stays_unreadable_is_a_clean_error(tmp_path, monkeypatch):
+    st = cs.RunStore.create(tmp_path / "run", "A question?")
+    state = _busy_reads(monkeypatch, 10_000)
+    with pytest.raises(cs.StoreError, match="cannot be read"):
+        st.meta()
+    assert state["calls"] <= cs.READ_ATTEMPTS

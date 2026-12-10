@@ -216,6 +216,7 @@ def _is_reparse(p: Path) -> bool:
 # earlier 10 x 10 ms lost a concurrent-write test under load.
 REPLACE_ATTEMPTS = 300
 REPLACE_PAUSE = 0.01
+READ_ATTEMPTS = 50          # the same pause for a read of a file that is being replaced: about half a second
 
 
 def atomic_write(path: Path, data: bytes) -> None:
@@ -408,16 +409,22 @@ class RunStore:
 
     def read_json(self, *parts: str):
         p = self.path(*parts)
-        try:
-            size = p.stat().st_size
-        except OSError:
-            raise StoreError(f"missing file {'/'.join(parts)}") from None
-        if size > MAX_JSON_BYTES:
-            raise StoreError(f"{'/'.join(parts)} is larger than the {MAX_JSON_BYTES} byte cap")
-        try:
-            return json.loads(p.read_text(encoding="utf-8"))
-        except (ValueError, UnicodeDecodeError, RecursionError):
-            raise StoreError(f"{'/'.join(parts)} is not valid JSON") from None
+        for attempt in range(READ_ATTEMPTS):
+            try:
+                size = p.stat().st_size
+                if size > MAX_JSON_BYTES:
+                    raise StoreError(f"{'/'.join(parts)} is larger than the {MAX_JSON_BYTES} byte cap")
+                return json.loads(p.read_text(encoding="utf-8"))
+            except PermissionError:
+                # On Windows a file that another process is replacing right now cannot be opened for a moment: the same short
+                # wait as the write side (atomic_write), then a clean error.
+                if os.name != "nt" or attempt == READ_ATTEMPTS - 1:
+                    raise StoreError(f"{'/'.join(parts)} cannot be read (it is in use or not readable)") from None
+                time.sleep(REPLACE_PAUSE)
+            except OSError:
+                raise StoreError(f"missing file {'/'.join(parts)}") from None
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                raise StoreError(f"{'/'.join(parts)} is not valid JSON") from None
 
     def write_json(self, *parts_and_obj) -> None:
         *parts, obj = parts_and_obj
