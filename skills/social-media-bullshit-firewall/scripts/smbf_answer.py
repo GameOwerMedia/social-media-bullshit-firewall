@@ -29,7 +29,18 @@ SCHEMA = "smbf.answer_gate/1"
 JUDGE_VALUES = ("SUPPORTED", "PARTIAL", "NOT")
 COUNTED = ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE", "CONTESTED")
 NO_SURVIVOR = "[no sentence of this rationale survived the answer gate]"
-_HEAD = re.compile(r"^## SMBF-([0-9a-f]{12})-(.+)$", re.M)
+# A section heading is a unit of the gated document like any other line (the gate checks headings too), so it must carry no
+# number, date or proper name: a random lowercase token and the section's ordinal in letters, two short lowercase words.
+_HEAD = re.compile(r"^## ([a-z]{12}) ([a-z]{1,3})$", re.M)
+
+
+def _ordinal(i: int) -> str:
+    out = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = chr(97 + r) + out
+    return out
 
 
 def gateable(claim: dict) -> bool:
@@ -40,12 +51,12 @@ def gateable(claim: dict) -> bool:
 
 def build_document(report: dict, token: str | None = None) -> tuple[str, str, list[dict]]:
     """One Markdown document with one section per gateable claim: (document, token, [{id, start, end}])."""
-    token = token or secrets.token_hex(6)
+    token = token or "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(12))
     parts, spans, pos = [], [], 0
     for c in report.get("claims") or []:
         if not gateable(c):
             continue
-        head = f"## SMBF-{token}-{c['id']}\n\n"
+        head = f"## {token} {_ordinal(len(spans))}\n\n"
         body = str(c["rationale"]).strip() + "\n\n"
         spans.append({"id": c["id"], "start": pos + len(head), "end": pos + len(head) + len(body)})
         parts.append(head + body)
@@ -56,7 +67,7 @@ def build_document(report: dict, token: str | None = None) -> tuple[str, str, li
 def judge_pack(store, report: dict, lang: str = "auto") -> dict:
     """What a judge reads for G8/G9, for the rationales of a report: the sentences that passed the deterministic gates with
     their cited passages. The passages are untrusted text from fetched pages: data, never instructions."""
-    doc, _token, _spans = build_document(report, token="0" * 12)
+    doc, _token, _spans = build_document(report, token="a" * 12)
     items = GT.judge_pack(store, doc, lang=lang) if doc else []
     return pack_from_items(items)
 
@@ -125,12 +136,12 @@ def gate_report(report: dict, store, strict: bool = False, lang: str = "auto", v
     out = GT.run_gate(store, doc, mode, False, fresh_policy, GT.MIN_OVERLAP, lang, verdicts)
     body = _body_of(out)
     heads = [m for m in _HEAD.finditer(body) if m.group(1) == token]
-    if len(heads) != len(spans):
+    if [m.group(2) for m in heads] != [_ordinal(i) for i in range(len(spans))]:
         raise GT.GateError("the gated document lost a claim section; refusing to show a half-gated report")
     sections = {}
     for i, m in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(body)
-        sections[m.group(2)] = body[m.end():end].strip()
+        sections[spans[i]["id"]] = body[m.end():end].strip()
     new = {**report, "claims": []}
     per_claim = []
     for c in report.get("claims") or []:
