@@ -91,23 +91,23 @@ function Invoke-Py([string[]]$a) { $e = @($Py | Select-Object -Skip 1); & $Py[0]
 # 1. the repository
 Say "SMBF: repository -> $Dir"
 if ($Source) {
-  if (-not (Test-Path (Join-Path $Source "skills\$Skill\SKILL.md"))) { Die "-Source is not an SMBF checkout: $Source" }
-  Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; New-Item -ItemType Directory -Force $Dir | Out-Null
-         Get-ChildItem -Force $Source | Where-Object { $_.Name -notin '.git','__pycache__','.pytest_cache' } | Copy-Item -Recurse -Force -Destination $Dir } "copy $Source to $Dir"
+  if (-not (Test-Path -LiteralPath (Join-Path $Source "skills\$Skill\SKILL.md"))) { Die "-Source is not an SMBF checkout: $Source" }
+  Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; [IO.Directory]::CreateDirectory($Dir) | Out-Null
+         Get-ChildItem -LiteralPath $Source -Force | Where-Object { $_.Name -notin '.git','__pycache__','.pytest_cache' } | Copy-Item -Recurse -Force -Destination $Dir } "copy $Source to $Dir"
 } elseif (Get-Command git -ErrorAction SilentlyContinue) {
-  if (Test-Path (Join-Path $Dir '.git')) {
+  if (Test-Path -LiteralPath (Join-Path $Dir '.git')) {
     if ($Ref -eq 'main') { Step { git -C $Dir pull --ff-only --quiet } "git -C $Dir pull --ff-only" }
     else { Step { git -C $Dir fetch --depth 1 --quiet origin $Ref; git -C $Dir checkout --quiet FETCH_HEAD } "git -C $Dir fetch --depth 1 origin $Ref, then check it out" }
   }
-  else { Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; New-Item -ItemType Directory -Force (Split-Path $Dir) | Out-Null; git clone --depth 1 --quiet --branch $Ref $RepoUrl $Dir } "git clone --depth 1 --branch $Ref $RepoUrl $Dir" }
+  else { Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Dir)) | Out-Null; git clone --depth 1 --quiet --branch $Ref $RepoUrl $Dir } "git clone --depth 1 --branch $Ref $RepoUrl $Dir" }
 } else {
   Step { $zip = Join-Path ([IO.Path]::GetTempPath()) 'smbf-main.zip'; $tmp = Join-Path ([IO.Path]::GetTempPath()) ('smbf-' + [guid]::NewGuid())
          Invoke-WebRequest "$RepoUrl/archive/$Ref.zip" -OutFile $zip; Expand-Archive $zip $tmp
-         if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; New-Item -ItemType Directory -Force $Dir | Out-Null
+         if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; [IO.Directory]::CreateDirectory($Dir) | Out-Null
          Copy-Item -Recurse -Force (Join-Path (Get-ChildItem $tmp | Select-Object -First 1).FullName '*') $Dir; Remove-Item -Recurse -Force $zip, $tmp } "download $RepoUrl/archive/$Ref.zip"
 }
 $Src = Join-Path $Dir "skills\$Skill"
-if (-not $DryRun -and -not (Test-Path (Join-Path $Src 'SKILL.md'))) { Die "the skill folder is missing in $Dir" }
+if (-not $DryRun -and -not (Test-Path -LiteralPath (Join-Path $Src 'SKILL.md'))) { Die "the skill folder is missing in $Dir" }
 
 # 2. the skill folder per agent (user level; with -Project, in the current directory)
 $Base = if ($Project) { (Get-Location).Path } else { $UserHome }
@@ -137,7 +137,7 @@ foreach ($a in $targets) {
   if ($done -contains $d) { continue }
   $done += $d
   Say "SMBF: skill ($a) -> $d\$Skill"
-  Step { New-Item -ItemType Directory -Force $d | Out-Null; $t = Join-Path $d $Skill; if (Test-Path $t) { Remove-Item -Recurse -Force $t }; Copy-Item -Recurse -Force $Src $t } "copy $Src to $d\$Skill"
+  Step { [IO.Directory]::CreateDirectory($d) | Out-Null; $t = Join-Path $d $Skill; if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force }; Copy-Item -Recurse -Force -LiteralPath $Src -Destination $t } "copy $Src to $d\$Skill"
 }
 
 # 3. check the engine

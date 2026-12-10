@@ -1197,12 +1197,14 @@ def run_gate(store: RunStore, report: str, mode: str = "remove", strict_untagged
     if len(units) > MAX_SENTENCES:
         raise GateError(f"more than {MAX_SENTENCES} sentences; split the report")
     results = []
+    eligible = checked = 0
     for i, u in enumerate(units, 1):
         r = evaluate_sentence(ctx, u, i, lang, strict_untagged, fresh_policy, min_overlap)
         spans = r.pop("_spans", None)
         r.pop("_span_refs", None)
         v = (verdicts or {}).get(r["id"])
         if spans and r["label"] in ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE"):
+            eligible += 1
             if entailment_hook is not None or crossexam_hooks:
                 v = dict(v or {})
                 if entailment_hook is not None:
@@ -1210,8 +1212,11 @@ def run_gate(store: RunStore, report: str, mode: str = "remove", strict_untagged
                 if crossexam_hooks:
                     v["g9"] = [_hook_verdict(h, analysis_text(r["text"]), spans) for h in crossexam_hooks][:2]
             apply_entailment(r, v)
+            if r["entailment"] != "not checked":
+                checked += 1
         results.append(r)
-    header = build_header(ctx, results, mode, header_lang, hooks_used=bool(entailment_hook or crossexam_hooks or verdicts))
+    header = build_header(ctx, results, mode, header_lang, hooks_used=bool(entailment_hook or crossexam_hooks or verdicts),
+                          eligible=eligible, checked=checked)
     gated = build_gated(report, results, header, mode, annotate)
     return {"header": header, "sentences": results, "gated_report": gated}
 
@@ -1241,7 +1246,8 @@ def judge_pack(store: RunStore, report: str, **kw) -> list[dict]:
     return out
 
 
-def build_header(ctx: Context, results: list[dict], mode: str, lang: str, hooks_used: bool) -> dict:
+def build_header(ctx: Context, results: list[dict], mode: str, lang: str, hooks_used: bool,
+                 eligible: int | None = None, checked: int | None = None) -> dict:
     labels = {k: 0 for k in LABELS}
     first = {g: 0 for g in GATES}
     hits = {g: 0 for g in GATES}
@@ -1263,10 +1269,22 @@ def build_header(ctx: Context, results: list[dict], mode: str, lang: str, hooks_
     for s in ctx.store.source_ids():
         o = ctx.source_meta(s).get("origin", "engine-fetch")
         origins[o] = origins.get(o, 0) + 1
+    if not hooks_used:
+        entailment = "entailment not checked"
+    elif eligible is not None and checked is not None and eligible > 0:
+        if checked == 0:
+            entailment = "entailment not checked"
+        elif checked < eligible:
+            entailment = (f"partially checked by the supplied judges (G8/G9): {checked} of {eligible} sentences checked, "
+                          f"{eligible - checked} not checked")
+        else:
+            entailment = "checked by the supplied judges (G8/G9)"
+    else:
+        entailment = "checked by the supplied judges (G8/G9)"
     return {"sentences": len(results), "factual": len(results) - labels["NON-FACTUAL"], "labels": labels,
             "first_failing_gate": first, "any_failing_gate": hits, "removed": removed, "marked": marked,
             "abstentions": abstain, "language": lang, "source_origins": origins,
-            "entailment": "checked by the supplied judges (G8/G9)" if hooks_used else "entailment not checked",
+            "entailment": entailment,
             "notice": "This gate reduces unsupported sentences and reports how many it removed or marked. It does not "
                       "prove that the sources are right, that the reasoning between them is sound, or that no contrary "
                       "evidence exists."}

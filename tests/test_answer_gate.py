@@ -109,3 +109,27 @@ def test_cli_gate_verdicts_file_validates_and_never_claims_crossexam(tmp_path, c
     bad_vf = tmp_path / "bad.json"
     bad_vf.write_text("[]", encoding="utf-8")
     assert smbf.main(["gate", "--run", str(store.root), "--report-json", str(rp), "--verdicts", str(bad_vf)]) == 2
+
+
+def test_partial_or_unmatched_judge_coverage_is_reported_in_header(tmp_path):
+    store = _make_run(tmp_path)
+    rationale = ("The Northbridge city archive published the photo in 2019 [S1:e1]. "
+                 "The bridge flood photo from 2019 was published by the Northbridge archive [S1:e1].")
+    rep = _gateable_report(rationale=rationale)
+
+    v, info = AN.judge_verdicts({"s2": "SUPPORTED", "s3": "SUPPORTED"}, "claude", {"s2": "SUPPORTED"}, "gemini")
+    gated, out = AN.gate_report(rep, store, verdicts=v, judges=info)
+    assert S.validate(gated) == []
+    ent = gated["answer_gate"]["header"]["entailment"]
+    assert "partially checked" in ent and "1 of 2" in ent and "1 not checked" in ent
+    by_id = {s["id"]: s for s in out["sentences"]}
+    assert by_id["s2"]["entailment"] == "G9 SUPPORTED/SUPPORTED"
+    assert by_id["s3"]["entailment"] == "not checked"
+
+    gated_none, _ = AN.gate_report(rep, store, verdicts={"s99": {"g8": "SUPPORTED"}}, judges=info)
+    assert gated_none["answer_gate"]["header"]["entailment"] == "entailment not checked"
+
+    v_all, info_all = AN.judge_verdicts({"s2": "SUPPORTED", "s3": "SUPPORTED"}, "claude",
+                                        {"s2": "SUPPORTED", "s3": "SUPPORTED"}, "gemini")
+    gated_all, _ = AN.gate_report(rep, store, verdicts=v_all, judges=info_all)
+    assert gated_all["answer_gate"]["header"]["entailment"] == "checked by the supplied judges (G8/G9)"

@@ -194,9 +194,13 @@ windows_only = pytest.mark.skipif(sys.platform != "win32" or not _powershell(), 
 
 
 def _ps_install(home, clean_env, *args, source=ROOT):
-    env = {**clean_env, "USERPROFILE": str(home), "HOME": str(home)}
+    # PowerShell writes its module cache under LOCALAPPDATA; with that variable missing it writes a
+    # Microsoft/ folder into the current folder. Both point into the temporary home, never at the repository.
+    env = {**clean_env, "USERPROFILE": str(home), "HOME": str(home),
+           "LOCALAPPDATA": str(home / "AppData" / "Local"), "APPDATA": str(home / "AppData" / "Roaming")}
     return subprocess.run([_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"),
-                           "-Source", str(source), "-Agent", "claude", *args], capture_output=True, text=True, env=env, timeout=240)
+                           "-Source", str(source), "-Agent", "claude", *args], capture_output=True, text=True, env=env,
+                           timeout=240, cwd=str(home))
 
 
 @windows_only
@@ -248,3 +252,14 @@ def test_install_ps1_refuses_a_parent_junction_and_removes_nothing(tmp_path, cle
     finally:
         if link.exists():
             os.rmdir(link)
+
+
+@windows_only
+def test_install_ps1_handles_wildcard_characters_in_dir(tmp_path, clean_env, home_with_canary):
+    app = home_with_canary / ".smbf" / "app[1]"
+    r = _ps_install(home_with_canary, clean_env, "-Dir", str(app))
+    assert r.returncode == 0, (r.stdout, r.stderr)
+    assert (app / "skills" / "social-media-bullshit-firewall" / "SKILL.md").is_file()
+    assert (home_with_canary / ".claude" / "skills" / "social-media-bullshit-firewall" / "SKILL.md").is_file()
+    r2 = _ps_install(home_with_canary, clean_env, "-Dir", str(app))
+    assert r2.returncode == 0, (r2.stdout, r2.stderr)
