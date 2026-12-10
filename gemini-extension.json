@@ -1,6 +1,6 @@
 {
   "name": "smbf",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Social Media Bullshit Firewall: read-only fact-checking of social media posts with sources, AI-generation signals as evidence, bots, reposts and coordination. BULLSHIT LEVEL 0-999.",
   "contextFileName": "GEMINI.md"
 }

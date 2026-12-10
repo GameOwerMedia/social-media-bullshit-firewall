@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
   <a href="https://github.com/GameOwerMedia/social-media-bullshit-firewall/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/GameOwerMedia/social-media-bullshit-firewall/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-informational">
+  <img alt="Version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-informational">
   <img alt="Skill for any AI agent" src="https://img.shields.io/badge/skill-any%20AI%20agent-d97757">
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-stdio%20server-444">
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-3776ab">

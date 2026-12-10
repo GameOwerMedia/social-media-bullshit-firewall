@@ -1,6 +1,6 @@
 {
   "name": "smbf",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Social Media Bullshit Firewall, a read-only skill for any AI agent (Claude Code, Codex, Cursor, Gemini CLI, Copilot, MCP): Community-Notes-style fact-checking of social media posts with sources, AI text and AI media signals as separate evidence, bot, spam, repost and coordination signals, linked-domain infrastructure and an opt-in public handle lookup. BULLSHIT LEVEL 0-999.",
   "author": {
     "name": "OverJK",

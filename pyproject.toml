@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "smbf"
-version = "0.2.0"
+version = "0.3.0"
 description = "Social Media Bullshit Firewall: read-only fact-checking skill for any AI agent."
 readme = "README.md"
 license = "Apache-2.0"

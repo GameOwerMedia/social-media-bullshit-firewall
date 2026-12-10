@@ -79,7 +79,7 @@ import smbf_store as SB  # noqa: E402
 import smbf_teardown as TD  # noqa: E402
 import smbf_verify as V  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 PLATFORMS = {"x.com": "x", "twitter.com": "x", "facebook.com": "facebook", "fb.watch": "facebook", "instagram.com": "instagram",
              "tiktok.com": "tiktok", "youtube.com": "youtube", "youtu.be": "youtube", "linkedin.com": "linkedin",
              "threads.net": "threads", "threads.com": "threads", "reddit.com": "reddit", "bsky.app": "bluesky",

@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.0 (2026-12-10, not tagged)
+
+Added
+
+- Deep-research engine (`smbf.py research ...`): a run is a folder under `$SMBF_HOME/research`. The host agent plans and searches
+  with its own tool; the engine registers the result lists, fetches public pages through the one guarded fetcher, stores each
+  with its hash and date, counts syndicated copies as one origin, withholds text that tries to instruct a model, checks every
+  quoted passage verbatim against the stored page, reports per sub-question what is missing and says when to stop. A
+  self-hosted SearXNG can answer queries (`SMBF_SEARXNG_URL`); a search page is never scraped.
+- Answer gate (`smbf.py gate`, `smbf_gate.py`, `smbf_answer.py`): every factual sentence of the rationale of a researched FACT
+  claim must cite stored evidence and carry its numbers, dates, names and negations; failing sentences are marked UNSUPPORTED in
+  place (removed with `--strict`); a verdict is never changed by the gate. The report gets an `answer_gate` block and an "Answer
+  gate" section. Entailment is checked only when judges answered: two families make a cross-examination, one judge or one
+  family counts as one, none says "entailment not checked". Measured catch rate in the README, with its upper-bound caveat.
+- One-name account check (`smbf.py handle check|sites|doctor`, `smbf_namecheck.py`): one exact name on up to eight named public
+  sites, opt-in and purpose required, no batch, no schedule, no CI, one request per site, stops at the first block; 17 sites
+  checkable and 14 listed as not checkable without a login, all observed on 2026-12-10. No MCP tool for it, on purpose.
+- Public readers (`smbf.py read ...`, `smbf_reach.py`): web, feed, GitHub, YouTube (with yt-dlp), Wikipedia, Wikidata, Internet
+  Archive (unverified live), Mastodon, ActivityPub, Bluesky, Hacker News, DOI, in delimited untrusted blocks with one envelope.
+  The third-party reader proxy is opt-in per call and command line only.
+- MCP: `research_start`, `research_plan`, `research_results`, `research_fetch`, `research_read`, `research_evidence`,
+  `research_gaps`, `research_next_round`, `gate`, `gate_judge_pack`, `read_public`. Runs are named, never addressed by a path; no
+  tool takes a path, a proxy flag or a tool location.
+- SKILL.md workflow for the research loop, the readers, the name check and the gate; README example in
+  `docs/examples/research-demo` that a test runs as written; "What leaves the machine" per command in SECURITY.md.
+- CI runs the research set (117 unittest cases) and the reach set (pytest) as their own steps, then everything else.
+
+Changed
+
+- One fetcher, one address guard: `check`, the research engine, the readers, the name check and the rating's public APIs all
+  go through `smbf_netfetch.py` on `smbf_net.py` (ports 80 and 443 only, no URL credentials, GET and HEAD, an overall deadline,
+  every redirect hop checked). The core modules' own second guard was removed. Plain http clips, odd ports and environment
+  proxies stay refused or ignored.
+
+Fixed
+
+- A fetch of a URL with non-ASCII characters in the path or query no longer crashes (percent-encoded before the request).
+- The sentence count of a gated report no longer includes the headings the report glue adds around each rationale.
+
+Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md).
+
 ## 0.2.0 (2026-12-10, not tagged)
 
 Added

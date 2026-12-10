@@ -4,7 +4,7 @@ title: "Social Media Bullshit Firewall"
 abstract: "A read-only skill for any AI agent: Community-Notes-style fact-checking of social media posts with sources, AI-generation signals as evidence, bot, spam, repost and coordination signals, linked-domain infrastructure and opt-in public handle lookup. BULLSHIT LEVEL 0-999, a meme scale, not a verdict."
 authors:
   - "name": "OverJK"
-version: "0.2.0"
+version: "0.3.0"
 date-released: "2026-12-10"
 repository-code: "https://github.com/GameOwerMedia/social-media-bullshit-firewall"
 url: "https://github.com/GameOwerMedia/social-media-bullshit-firewall"
