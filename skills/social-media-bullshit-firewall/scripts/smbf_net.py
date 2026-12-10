@@ -91,6 +91,27 @@ def resolve(host, port=None, resolver=None):
         return [str(ip) for ip in _answers(host, port, resolver)]
 
 
+def loopback_addresses(host, port=None, resolver=None):
+    """The loopback addresses of host, or [] when host is not strictly this machine. Only the name localhost and loopback
+    address literals qualify, and a name must resolve to loopback addresses ONLY (a name that also answers with any other
+    address is refused). Used for the one opt-in exception of a search instance on the user's own machine."""
+    h = (host or "").strip("[]").lower().rstrip(".")
+    try:
+        ip = ipaddress.ip_address(h.split("%")[0])
+        return [str(ip)] if ip.is_loopback else []
+    except ValueError:
+        pass
+    if h != "localhost":
+        return []
+    try:
+        ips = _answers(h, port, resolver)
+    except (OSError, UnicodeError):
+        return []
+    if not ips or not all(ip.is_loopback for ip in ips):
+        return []
+    return [str(ip) for ip in ips]
+
+
 def host_is_public(host, resolver=None):
     """(True, "") when every address of host is public, else (False, reason). Resolves a name once for the check."""
     host = (host or "").strip("[]").lower().rstrip(".") if host else ""

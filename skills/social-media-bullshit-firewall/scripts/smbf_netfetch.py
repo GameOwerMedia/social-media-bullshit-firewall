@@ -24,8 +24,9 @@ What the fetcher guarantees
     overall deadline ends a body that is sent one byte at a time.
 
 `user_instance_get` is the one deliberate exception: a GET to a URL that the user put into their own environment (a
-self-hosted search instance, which may sit on localhost). It is never used for a URL that came from a page, a search result
-or a model.
+self-hosted search instance). The research module calls it only for localhost or a loopback address, only when the user set
+SMBF_SEARXNG_ALLOW_LOCALHOST=1, and never follows its redirects with it. It is never used for a URL that came from a page,
+a search result or a model.
 """
 from __future__ import annotations
 
@@ -268,7 +269,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def user_instance_get(url: str, headers: dict | None = None, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES) -> Response:
-    """One GET to an address the USER configured (a self-hosted search instance, possibly on localhost or the home network).
+    """One GET to an address the USER configured (a self-hosted search instance; the caller restricts it to localhost).
     Not address-checked on purpose, because the user's own machine and network are the point; so it is for no other use:
     the URL must come from the user's environment, never from a page, a result or a model. http and https only, no
     credentials in the URL, no proxy, no redirects, capped body."""
