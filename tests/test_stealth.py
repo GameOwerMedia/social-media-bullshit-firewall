@@ -16,16 +16,51 @@ class Page:
         self.url, self.html_content, self.status, self.headers = url, html, status, headers or {}
 
 
+class FakeContext:
+    def __init__(self):
+        self.offline = False
+
+    def set_offline(self, value):
+        self.offline = bool(value)
+
+
+class FakePage:
+    """What Scrapling hands to page_setup: a Playwright page with route(), context and close()."""
+
+    def __init__(self, route_fails=False):
+        self.routes, self.closed, self.context, self.route_fails = [], False, FakeContext(), route_fails
+
+    def route(self, pattern, handler):
+        if self.route_fails:
+            raise RuntimeError("route is broken")
+        self.routes.append((pattern, handler))
+
+    def close(self):
+        self.closed = True
+
+
 class FakeStealthy:
     calls = []
     fail = False
     final = None
+    route_fails = False
+    call_setup = True
+    accepts_page_setup = True
+    page = None
 
     @classmethod
     def fetch(cls, url, **kw):
         cls.calls.append(kw)
         if cls.fail:
             raise RuntimeError("browser missing")
+        if "page_setup" in kw and not cls.accepts_page_setup:
+            raise TypeError("fetch() got an unexpected keyword argument 'page_setup'")
+        cls.page = FakePage(cls.route_fails)
+        if cls.call_setup and "page_setup" in kw:
+            try:  # like Scrapling: an exception in page_setup is logged and the navigation goes on
+                kw["page_setup"](cls.page)
+            except Exception:
+                pass
         return Page(cls.final or url, "<html><body>Fictional page.</body></html>")
 
 
@@ -40,6 +75,7 @@ class FakeFetcher:
 
 def setup_function(_):
     FakeStealthy.calls, FakeStealthy.fail, FakeStealthy.final = [], False, None
+    FakeStealthy.route_fails, FakeStealthy.call_setup, FakeStealthy.accepts_page_setup, FakeStealthy.page = False, True, True, None
 
 
 def test_stealth_is_opt_in_only(monkeypatch):
@@ -112,6 +148,61 @@ def test_route_guard_aborts_private_and_non_http_requests():
         r = Route(url)
         guard(r)
         assert r.done == want, url
+
+
+def test_guard_that_cannot_be_installed_refuses_and_stops_the_page():
+    """Scrapling only logs an error when page_setup raises and then navigates anyway; the worker must not return that page."""
+    FakeStealthy.route_fails = True
+    r = ST.worker_fetch(POST, stealthy_cls=FakeStealthy, resolver=PUBLIC)
+    assert r["ok"] is False and "guard was not installed" in r["error"]
+    assert FakeStealthy.page.closed is True and FakeStealthy.page.context.offline is True
+
+
+def test_scrapling_without_page_setup_is_refused_not_retried_unguarded():
+    FakeStealthy.accepts_page_setup = False
+    r = ST.worker_fetch(POST, stealthy_cls=FakeStealthy, resolver=PUBLIC)
+    assert r["ok"] is False and "no page_setup" in r["error"]
+    assert all("page_setup" in kw for kw in FakeStealthy.calls)  # never called without the guard
+
+
+def test_a_page_whose_setup_never_ran_is_discarded():
+    FakeStealthy.call_setup = False
+    r = ST.worker_fetch(POST, stealthy_cls=FakeStealthy, resolver=PUBLIC)
+    assert r["ok"] is False and "guard was not installed" in r["error"]
+
+
+def test_route_guard_that_raises_aborts_the_request():
+    class Req:
+        url = "https://example.com/a.js"
+
+    class Route:
+        request, done = Req(), None
+
+        def continue_(self):
+            self.done = "continue"
+
+        def abort(self):
+            self.done = "abort"
+
+    def exploding(host, port):
+        raise RuntimeError("resolver crashed")
+    r = Route()
+    ST.make_route_guard(exploding)(r)
+    assert r.done == "abort"
+
+    class BrokenRoute(Route):
+        @property
+        def request(self):
+            raise RuntimeError("no request")
+    b = BrokenRoute()
+    ST.make_route_guard(PUBLIC)(b)
+    assert b.done == "abort"
+
+
+def test_browser_guard_refuses_nat64_and_shared_address_space_forms():
+    for ip in ("100.64.0.1", "64:ff9b::7f00:1", "192.88.99.1", "::ffff:127.0.0.1", "::7f00:1"):
+        res = ST.worker_fetch(POST, stealthy_cls=FakeStealthy, resolver=lambda host, port, ip=ip: [(2, 1, 6, "", (ip, 0))])
+        assert res["ok"] is False, ip
 
 
 def test_parent_runs_the_worker_in_the_scrapling_interpreter(monkeypatch, tmp_path):

@@ -16,20 +16,26 @@ What stays out of scope, in the code and in the policy (docs/ethics-and-limits.m
 The fetch runs in a separate worker process (this file with --worker) under the interpreter that has
 Scrapling, by default a dedicated venv (SMBF_STEALTH_PYTHON), so a heavy browser never loads into the
 engine and can be killed by PID on timeout. Every request the browser makes is checked: non-http(s)
-schemes and private, loopback or link-local hosts are aborted, which also covers redirects.
+schemes and non-public hosts are aborted, which also covers redirects.
+
+The guard fails CLOSED. If it cannot be installed (this Scrapling version has no `page_setup`, `page.route` raises, or the
+callback is never run), the browser tier does not run and no page is returned: Scrapling itself only logs an error when
+`page_setup` raises and then navigates anyway, so the worker closes the page and takes the context offline in that case,
+and discards whatever the fetch returned. An error inside the request handler aborts that request. Residual risk, stated
+plainly: the browser resolves names itself, so the per-request check cannot pin the connection (see docs/ethics-and-limits.md);
+the plain fetch path pins it.
 
 Adapted from the sibling AIBF's fetch_scrapling_stealth (aibf_trace.py; see NOTICE.md); no code is imported.
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
-import socket
 import sys
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
+import smbf_net
 import smbf_tools as T
 
 BACKEND_BROWSER = "scrapling StealthyFetcher (patchright Chromium, headless)"
@@ -56,18 +62,10 @@ def availability():
 
 
 def _allowed_host(host, resolver=None):
-    host = (host or "").strip("[]").lower()
-    if not host or host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan")):
-        return False
     try:
-        ips = [ipaddress.ip_address(host)]
-    except ValueError:
-        try:
-            infos = (resolver or socket.getaddrinfo)(host, None)
-            ips = [ipaddress.ip_address(str(i[4][0]).split("%")[0]) for i in infos]
-        except (OSError, ValueError, UnicodeError, IndexError):
-            return False
-    return bool(ips) and all(ip.is_global for ip in ips)
+        return smbf_net.host_is_public(host, resolver)[0]
+    except Exception:  # fail closed
+        return False
 
 
 def _allowed_url(url, resolver=None):
@@ -81,25 +79,40 @@ def _allowed_url(url, resolver=None):
 
 
 def make_route_guard(resolver=None):
-    """Playwright route handler: abort every request to a non-http(s) scheme or a non-public host."""
+    """Playwright route handler: abort every request to a non-http(s) scheme or a non-public host. Any error aborts."""
     cache = {}
 
     def handler(route):
-        url = route.request.url
-        host = urlsplit(url).hostname or ""
-        if host not in cache:
-            cache[host] = _allowed_url(url, resolver)
-        ok = cache[host] if urlsplit(url).scheme in ("http", "https") else _allowed_url(url, resolver)
-        if ok:
-            route.continue_()
-        else:
-            route.abort()
+        try:
+            url = route.request.url
+            host = urlsplit(url).hostname or ""
+            if host not in cache:
+                cache[host] = _allowed_url(url, resolver)
+            ok = cache[host] if urlsplit(url).scheme in ("http", "https") else _allowed_url(url, resolver)
+        except Exception:  # fail closed: a guard that cannot decide does not let the request through
+            ok = False
+        try:
+            route.continue_() if ok else route.abort()
+        except Exception:
+            try:
+                route.abort()
+            except Exception:
+                pass
     return handler
 
 
 def _page_html(page):
     raw = getattr(page, "html_content", None) or str(getattr(page, "body", "") or "")
     return raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+
+
+def _go_offline(page):
+    """The guard could not be installed: make sure the page makes no request at all."""
+    for act in (lambda: page.context.set_offline(True), lambda: page.close()):
+        try:
+            act()
+        except Exception:
+            pass
 
 
 def worker_fetch(url, *, stealthy_cls=None, fetcher_cls=None, resolver=None):
@@ -111,23 +124,31 @@ def worker_fetch(url, *, stealthy_cls=None, fetcher_cls=None, resolver=None):
         if stealthy_cls is None:
             from scrapling.fetchers import StealthyFetcher as stealthy_cls
         guard = make_route_guard(resolver)
+        state = {"installed": False}
 
         def page_setup(page):
-            page.route("**/*", guard)
+            try:
+                page.route("**/*", guard)
+                state["installed"] = True
+            except Exception:
+                _go_offline(page)  # Scrapling logs an exception here and navigates anyway: stop it
+                raise
         opts = dict(headless=True, network_idle=True, timeout=60000, solve_cloudflare=False,
                     hide_canvas=True, block_webrtc=True, page_setup=page_setup)
         page = None
-        for drop in ([], ["page_setup"], ["page_setup", "hide_canvas", "block_webrtc"]):
-            kw = {k: v for k, v in opts.items() if k not in drop}
+        for drop in ([], ["hide_canvas", "block_webrtc"]):  # page_setup is never dropped: no guard, no browser
             try:
-                page = stealthy_cls.fetch(url, **kw)
-                if "page_setup" in drop:
-                    errors.append("this Scrapling version has no page_setup: the final URL is checked after the fact instead of every request")
+                page = stealthy_cls.fetch(url, **{k: v for k, v in opts.items() if k not in drop})
                 break
-            except TypeError:
-                continue
+            except TypeError as e:
+                if "page_setup" in str(e):
+                    return {"ok": False, "tier": "browser", "notes": errors,
+                            "error": "refused: this Scrapling version has no page_setup, so the request guard cannot be installed"}
         if page is None:
             raise RuntimeError("StealthyFetcher.fetch accepted none of the option sets")
+        if not state["installed"]:
+            return {"ok": False, "tier": "browser", "notes": errors,
+                    "error": "refused: the request guard was not installed, the browser result was discarded"}
         final = str(getattr(page, "url", "") or url)
         if not _allowed_url(final, resolver):
             return {"ok": False, "tier": "browser", "error": "refused: the browser ended on a non-public host"}
