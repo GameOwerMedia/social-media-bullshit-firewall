@@ -1147,18 +1147,25 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     return res
 
 
+_ENTAILMENT_VALUES = ("SUPPORTED", "PARTIAL", "NOT")
+
+
 def apply_entailment(res: dict, verdicts) -> None:
     """Fold G8 / G9 verdicts into a result. verdicts: {"g8": "SUPPORTED"|"PARTIAL"|"NOT", "g9": [v1, v2]}."""
-    if not verdicts:
+    if not isinstance(verdicts, dict) or not verdicts:
         return
     g8, g9 = verdicts.get("g8"), verdicts.get("g9")
+    if g8 not in _ENTAILMENT_VALUES:
+        g8 = None
+    if not (isinstance(g9, (list, tuple)) and len(g9) == 2 and all(v in _ENTAILMENT_VALUES for v in g9)):
+        g9 = None
     note = []
     if g8:
         res["entailment"] = g8
         note.append(f"G8 {g8}")
         if g8 == "NOT":
             _demote(res, "G8", "the span does not entail the sentence (host judge)")
-    if g9 and isinstance(g9, (list, tuple)) and len(g9) == 2:
+    if g9:
         note.append(f"G9 {g9[0]}/{g9[1]}")
         res["entailment"] = f"G9 {g9[0]}/{g9[1]}" if not g8 else res["entailment"] + f"; G9 {g9[0]}/{g9[1]}"
         if g9[0] == "NOT" and g9[1] == "NOT":
@@ -1206,7 +1213,7 @@ def run_gate(store: RunStore, report: str, mode: str = "remove", strict_untagged
         if spans and r["label"] in ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE"):
             eligible += 1
             if entailment_hook is not None or crossexam_hooks:
-                v = dict(v or {})
+                v = dict(v) if isinstance(v, dict) else {}
                 if entailment_hook is not None:
                     v["g8"] = _hook_verdict(entailment_hook, analysis_text(r["text"]), spans)
                 if crossexam_hooks:
@@ -1271,8 +1278,8 @@ def build_header(ctx: Context, results: list[dict], mode: str, lang: str, hooks_
         origins[o] = origins.get(o, 0) + 1
     if not hooks_used:
         entailment = "entailment not checked"
-    elif eligible is not None and checked is not None and eligible > 0:
-        if checked == 0:
+    elif eligible is not None and checked is not None:
+        if eligible == 0 or checked == 0:
             entailment = "entailment not checked"
         elif checked < eligible:
             entailment = (f"partially checked by the supplied judges (G8/G9): {checked} of {eligible} sentences checked, "

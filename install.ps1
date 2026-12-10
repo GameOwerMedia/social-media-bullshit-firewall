@@ -33,6 +33,62 @@ if ($Ref -notmatch '^[A-Za-z0-9._/-]+$' -or $Ref.StartsWith('-')) { Die '-Ref mu
 
 # -Dir is validated before anything is removed or written (the folder is replaced on every install)
 function Test-Inside([string]$Child, [string]$Parent) { $c = $Child.TrimEnd('\','/') + '\'; $p = $Parent.TrimEnd('\','/') + '\'; $c.StartsWith($p, [StringComparison]::OrdinalIgnoreCase) }
+function Get-FileId([string]$Path) {
+  if (-not ('SmbfFs' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class SmbfFs {
+  [StructLayout(LayoutKind.Sequential)]
+  struct INFO { public uint a, b, c, d, e, f, g, Vol, h, i, j, IdHi, IdLo; }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern SafeFileHandle CreateFileW(string p, uint acc, uint share, IntPtr sa, uint disp, uint flags, IntPtr tmpl);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetFileInformationByHandle(SafeFileHandle h, out INFO info);
+  public static string FileId(string p) {
+    if (string.IsNullOrEmpty(p)) return null;
+    if (p.Length == 2 && p[1] == ':') p += "\\";
+    using (var h = CreateFileW(p, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+      INFO info;
+      if (h.IsInvalid || !GetFileInformationByHandle(h, out info)) return null;
+      return string.Format("{0:X8}:{1:X8}:{2:X8}", info.Vol, info.IdHi, info.IdLo);
+    }
+  }
+}
+'@
+  }
+  return [SmbfFs]::FileId($Path)
+}
+function Assert-NoLinks([string]$Target, [string]$Label) {
+  $r = [IO.Path]::GetPathRoot($Target).TrimEnd('\','/')
+  $cur = $Target
+  while ($cur -and $cur -ine $r) {
+    try {
+      $attr = [IO.File]::GetAttributes($cur)
+      if ($attr -band [IO.FileAttributes]::ReparsePoint) {
+        if ($cur -ieq $Target) { Die "$Label ($Target) is a link: refusing" }
+        Die "$Label ($Target) passes through a link ($cur): refusing"
+      }
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { }
+    $parent = [IO.Path]::GetDirectoryName($cur)
+    if (-not $parent) { break }
+    $cur = $parent.TrimEnd('\','/')
+  }
+}
+function Copy-Tree([string]$From, [string]$To, [string[]]$Skip = @()) {
+  [IO.Directory]::CreateDirectory($To) | Out-Null
+  foreach ($f in [IO.Directory]::GetFiles($From)) {
+    $n = [IO.Path]::GetFileName($f)
+    if ($Skip -contains $n) { continue }
+    [IO.File]::Copy($f, [IO.Path]::Combine($To, $n), $true)
+  }
+  foreach ($d in [IO.Directory]::GetDirectories($From)) {
+    $n = [IO.Path]::GetFileName($d)
+    if ($Skip -contains $n) { continue }
+    Copy-Tree $d ([IO.Path]::Combine($To, $n)) $Skip
+  }
+}
 function Assert-AppDir([string]$Path, [string]$SourcePath) {
   if ([string]::IsNullOrWhiteSpace($Path)) { Die '-Dir (or SMBF_APP) is empty: refusing' }
   if ($Path -match '(^|[\\/])\.\.?([\\/]|$)') { Die "-Dir must not contain . or .. parts: $Path" }
@@ -41,19 +97,7 @@ function Assert-AppDir([string]$Path, [string]$SourcePath) {
   $full = [IO.Path]::GetFullPath($Path).TrimEnd('\','/')
   $root = [IO.Path]::GetPathRoot($full).TrimEnd('\','/')
   if (-not $full -or $full -ieq $root) { Die '-Dir is the root of a drive: refusing' }
-  $cur = $full
-  while ($cur -and $cur -ine $root) {
-    try {
-      $attr = [IO.File]::GetAttributes($cur)
-      if ($attr -band [IO.FileAttributes]::ReparsePoint) {
-        if ($cur -ieq $full) { Die "-Dir ($full) is a link: refusing" }
-        Die "-Dir ($full) passes through a link ($cur): refusing"
-      }
-    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { }
-    $parent = [IO.Path]::GetDirectoryName($cur)
-    if (-not $parent) { break }
-    $cur = $parent.TrimEnd('\','/')
-  }
+  Assert-NoLinks $full '-Dir'
   $home1 = [IO.Path]::GetFullPath($UserHome).TrimEnd('\','/')
   if ($full -ieq $home1) { Die "-Dir is your home folder: refusing (it would be replaced). Choose a new folder, for example $home1\.smbf\app" }
   if (Test-Inside $home1 $full) { Die "-Dir ($full) contains your home folder: refusing" }
@@ -69,6 +113,29 @@ function Assert-AppDir([string]$Path, [string]$SourcePath) {
     $sp = [IO.Path]::GetFullPath($SourcePath).TrimEnd('\','/')
     if (Test-Inside $sp $full) { Die "-Source ($sp) is inside -Dir ($full): the source would be deleted first" }
     if (Test-Inside $full $sp) { Die "-Dir ($full) is inside -Source ($sp): refusing" }
+    $dirId = if (Test-Path -LiteralPath $full) { Get-FileId $full } else { $null }
+    if ($dirId) {
+      $cur = $sp
+      while ($cur) {
+        $cid = Get-FileId $cur
+        if ($cid -and $cid -eq $dirId) { Die "-Source ($sp) is inside -Dir ($full): the source would be deleted first" }
+        $parent = [IO.Path]::GetDirectoryName($cur)
+        if (-not $parent -or $parent.TrimEnd('\','/') -ieq $cur) { break }
+        $cur = $parent.TrimEnd('\','/')
+      }
+    }
+    $srcId = Get-FileId $sp
+    if ($srcId) {
+      $cur = $full
+      while ($cur) {
+        $cid = Get-FileId $cur
+        if ($cid -and $cid -eq $srcId) { Die "-Dir ($full) is inside -Source ($sp): refusing" }
+        $parent = [IO.Path]::GetDirectoryName($cur)
+        if (-not $parent -or $parent.TrimEnd('\','/') -ieq $cur) { break }
+        $cur = $parent.TrimEnd('\','/')
+      }
+    }
+    Assert-NoLinks $sp '-Source'
   }
   return $full
 }
@@ -92,8 +159,7 @@ function Invoke-Py([string[]]$a) { $e = @($Py | Select-Object -Skip 1); & $Py[0]
 Say "SMBF: repository -> $Dir"
 if ($Source) {
   if (-not (Test-Path -LiteralPath (Join-Path $Source "skills\$Skill\SKILL.md"))) { Die "-Source is not an SMBF checkout: $Source" }
-  Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; [IO.Directory]::CreateDirectory($Dir) | Out-Null
-         Get-ChildItem -LiteralPath $Source -Force | Where-Object { $_.Name -notin '.git','__pycache__','.pytest_cache' } | Copy-Item -Recurse -Force -Destination $Dir } "copy $Source to $Dir"
+  Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; Copy-Tree (Get-Item -LiteralPath $Source -Force).FullName $Dir @('.git','__pycache__','.pytest_cache') } "copy $Source to $Dir"
 } elseif (Get-Command git -ErrorAction SilentlyContinue) {
   if (Test-Path -LiteralPath (Join-Path $Dir '.git')) {
     if ($Ref -eq 'main') { Step { git -C $Dir pull --ff-only --quiet } "git -C $Dir pull --ff-only" }
@@ -103,8 +169,8 @@ if ($Source) {
 } else {
   Step { $zip = Join-Path ([IO.Path]::GetTempPath()) 'smbf-main.zip'; $tmp = Join-Path ([IO.Path]::GetTempPath()) ('smbf-' + [guid]::NewGuid())
          Invoke-WebRequest "$RepoUrl/archive/$Ref.zip" -OutFile $zip; Expand-Archive $zip $tmp
-         if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; [IO.Directory]::CreateDirectory($Dir) | Out-Null
-         Copy-Item -Recurse -Force (Join-Path (Get-ChildItem $tmp | Select-Object -First 1).FullName '*') $Dir; Remove-Item -Recurse -Force $zip, $tmp } "download $RepoUrl/archive/$Ref.zip"
+         if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }
+         Copy-Tree (Get-ChildItem -LiteralPath $tmp | Select-Object -First 1).FullName $Dir; Remove-Item -LiteralPath $zip, $tmp -Recurse -Force } "download $RepoUrl/archive/$Ref.zip"
 }
 $Src = Join-Path $Dir "skills\$Skill"
 if (-not $DryRun -and -not (Test-Path -LiteralPath (Join-Path $Src 'SKILL.md'))) { Die "the skill folder is missing in $Dir" }
@@ -137,7 +203,7 @@ foreach ($a in $targets) {
   if ($done -contains $d) { continue }
   $done += $d
   Say "SMBF: skill ($a) -> $d\$Skill"
-  Step { [IO.Directory]::CreateDirectory($d) | Out-Null; $t = Join-Path $d $Skill; if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force }; Copy-Item -Recurse -Force -LiteralPath $Src -Destination $t } "copy $Src to $d\$Skill"
+  Step { [IO.Directory]::CreateDirectory($d) | Out-Null; $t = Join-Path $d $Skill; if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force }; Copy-Tree $Src $t } "copy $Src to $d\$Skill"
 }
 
 # 3. check the engine

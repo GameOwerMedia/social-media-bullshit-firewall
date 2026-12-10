@@ -123,9 +123,11 @@ def _body_of(out: dict) -> str:
     prefix = GT.render_header(out["header"]) + "\n\n"
     body = g[len(prefix):] if g.startswith(prefix) else g
     if out["header"]["abstentions"]:
-        i = body.rfind("\n\nNot found in the fetched sources:\n")
-        if i >= 0:
-            body = body[:i]
+        tail = "\n\nNot found in the fetched sources:\n" + "\n".join(f"- {a['question']}" for a in out["header"]["abstentions"])
+        if body.endswith(tail + "\n"):
+            body = body.removesuffix(tail + "\n")
+        elif body.endswith(tail):
+            body = body.removesuffix(tail)
     return body
 
 

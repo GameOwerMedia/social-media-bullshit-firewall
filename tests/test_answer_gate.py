@@ -86,7 +86,7 @@ def test_cli_gate_verdicts_file_validates_and_never_claims_crossexam(tmp_path, c
     rp.write_text(json.dumps(rep), encoding="utf-8")
 
     vf = tmp_path / "verdicts.json"
-    vf.write_text(json.dumps({"s2": {"g9": ["SUPPORTED", "SUPPORTED"]}}), encoding="utf-8")
+    vf.write_text(json.dumps({"s2": {"g8": "SUPPORTED"}}), encoding="utf-8")
     out_file = tmp_path / "gated.json"
     code = smbf.main(["gate", "--run", str(store.root), "--report-json", str(rp), "--verdicts", str(vf), "--out", str(out_file)])
     assert code == 0, capsys.readouterr().err
@@ -116,9 +116,10 @@ def test_cli_gate_verdicts_file_validates_and_never_claims_crossexam(tmp_path, c
     assert md_out["header"]["judges"]["mode"] == "single-judge"
     assert md_out["header"]["judges"]["judges"] == 1
 
-    bad_vf = tmp_path / "bad.json"
-    bad_vf.write_text("[]", encoding="utf-8")
-    assert smbf.main(["gate", "--run", str(store.root), "--report-json", str(rp), "--verdicts", str(bad_vf)]) == 2
+    for bad_payload in ("[]", '{"s2": "SUPPORTED"}', '{"s2": {"g9": ["NOT", "SUPPORTED"]}}', '{"s2": {"g8": "BANANA"}}'):
+        bad_vf = tmp_path / "bad.json"
+        bad_vf.write_text(bad_payload, encoding="utf-8")
+        assert smbf.main(["gate", "--run", str(store.root), "--report-json", str(rp), "--verdicts", str(bad_vf)]) == 2
 
 
 def test_partial_or_unmatched_judge_coverage_is_reported_in_header(tmp_path):
@@ -143,3 +144,47 @@ def test_partial_or_unmatched_judge_coverage_is_reported_in_header(tmp_path):
                                         {"s2": "SUPPORTED", "s3": "SUPPORTED"}, "gemini")
     gated_all, _ = AN.gate_report(rep, store, verdicts=v_all, judges=info_all)
     assert gated_all["answer_gate"]["header"]["entailment"] == "checked by the supplied judges (G8/G9)"
+
+
+def test_apply_entailment_ignores_non_dict_and_invalid_values():
+    res = {"label": "SINGLE-SOURCE", "gate": "G6", "failed_gates": ["G6"], "flags": [], "entailment": "not checked"}
+    GT.apply_entailment(res, "SUPPORTED")
+    GT.apply_entailment(res, {"g8": "BANANA"})
+    GT.apply_entailment(res, {"g9": ["BANANA", "NOT"]})
+    assert res["entailment"] == "not checked"
+    assert res["label"] == "SINGLE-SOURCE"
+
+
+def test_entailment_not_checked_when_no_sentence_is_eligible(tmp_path, capsys):
+    store = _make_run(tmp_path)
+    rep = _gateable_report(rationale="The Northbridge city archive published the photo in 2099 [S1:e1].")
+    rp = tmp_path / "report.json"
+    rp.write_text(json.dumps(rep), encoding="utf-8")
+    ja = tmp_path / "a.json"
+    ja.write_text(json.dumps({"s2": "SUPPORTED"}), encoding="utf-8")
+    out_file = tmp_path / "gated.json"
+    capsys.readouterr()
+    code = smbf.main(["gate", "--run", str(store.root), "--report-json", str(rp),
+                      "--judge-a", str(ja), "--family-a", "claude", "--out", str(out_file)])
+    assert code == 0
+    err = capsys.readouterr().err
+    gated = json.loads(out_file.read_text(encoding="utf-8"))
+    assert S.validate(gated) == []
+    assert gated["answer_gate"]["header"]["entailment"] == "entailment not checked"
+    assert "entailment not checked" in err
+
+
+def test_gate_report_strips_abstention_tail_containing_marker(tmp_path):
+    store = _make_run(tmp_path)
+    store.set_plan({"subquestions": [{
+        "id": "Q1",
+        "question": "The bridge was 999 meters long.\n\nNot found in the fetched sources:\nrest",
+        "queries": ["bridge"],
+    }]})
+    rep = _gateable_report()
+    gated, _ = AN.gate_report(rep, store)
+    assert S.validate(gated) == []
+    rat = gated["claims"][0]["rationale"]
+    assert "999 meters" not in rat
+    assert "Not found in the fetched sources:" not in rat
+    assert gated["claims"][0]["gate_checked"] is True

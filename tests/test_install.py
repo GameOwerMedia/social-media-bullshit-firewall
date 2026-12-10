@@ -256,10 +256,55 @@ def test_install_ps1_refuses_a_parent_junction_and_removes_nothing(tmp_path, cle
 
 @windows_only
 def test_install_ps1_handles_wildcard_characters_in_dir(tmp_path, clean_env, home_with_canary):
+    sibling = home_with_canary / ".smbf" / "app1"
+    sibling.mkdir(parents=True)
+    (sibling / "canary.txt").write_text("untouched", encoding="utf-8")
     app = home_with_canary / ".smbf" / "app[1]"
     r = _ps_install(home_with_canary, clean_env, "-Dir", str(app))
     assert r.returncode == 0, (r.stdout, r.stderr)
     assert (app / "skills" / "social-media-bullshit-firewall" / "SKILL.md").is_file()
     assert (home_with_canary / ".claude" / "skills" / "social-media-bullshit-firewall" / "SKILL.md").is_file()
+    assert sorted(p.name for p in sibling.iterdir()) == ["canary.txt"]
+    assert (sibling / "canary.txt").read_text(encoding="utf-8") == "untouched"
     r2 = _ps_install(home_with_canary, clean_env, "-Dir", str(app))
     assert r2.returncode == 0, (r2.stdout, r2.stderr)
+    assert sorted(p.name for p in sibling.iterdir()) == ["canary.txt"]
+
+
+@windows_only
+def test_install_ps1_refuses_source_alias_junction_and_short_name(tmp_path, clean_env, home_with_canary):
+    import ctypes
+    import os
+    app = home_with_canary / ".smbf" / "app"
+    (app / "skills" / "social-media-bullshit-firewall").mkdir(parents=True)
+    (app / "skills" / "social-media-bullshit-firewall" / "SKILL.md").write_text("existing", encoding="utf-8")
+    (app / "canary.txt").write_text("irreplaceable", encoding="utf-8")
+    alias = home_with_canary / "alias"
+    parent_alias = home_with_canary / "parent_alias"
+    other_alias = home_with_canary / "other_alias"
+    links = [(alias, app), (parent_alias, app.parent), (other_alias, ROOT)]
+    for lnk, tgt in links:
+        mk = subprocess.run(["cmd", "/c", "mklink", "/J", str(lnk), str(tgt)], capture_output=True, text=True)
+        assert mk.returncode == 0, mk.stderr
+    try:
+        r = _ps_install(home_with_canary, clean_env, "-Dir", str(app), source=alias)
+        assert r.returncode != 0 and _squash("would be deleted") in _squash(r.stderr + r.stdout), (r.stdout, r.stderr)
+        assert (app / "canary.txt").read_text(encoding="utf-8") == "irreplaceable"
+
+        r2 = _ps_install(home_with_canary, clean_env, "-Dir", str(app), source=parent_alias / "app")
+        assert r2.returncode != 0 and _squash("would be deleted") in _squash(r2.stderr + r2.stdout), (r2.stdout, r2.stderr)
+        assert (app / "canary.txt").read_text(encoding="utf-8") == "irreplaceable"
+
+        r3 = _ps_install(home_with_canary, clean_env, "-Dir", str(home_with_canary / ".smbf" / "fresh"), source=other_alias)
+        assert r3.returncode != 0 and _squash("link") in _squash(r3.stderr + r3.stdout), (r3.stdout, r3.stderr)
+
+        buf = ctypes.create_unicode_buffer(1024)
+        n = ctypes.windll.kernel32.GetShortPathNameW(str(app), buf, len(buf))
+        if n and buf.value.lower() != str(app).lower():
+            r4 = _ps_install(home_with_canary, clean_env, "-Dir", str(app), source=buf.value)
+            assert r4.returncode != 0 and _squash("would be deleted") in _squash(r4.stderr + r4.stdout), (r4.stdout, r4.stderr)
+            assert (app / "canary.txt").read_text(encoding="utf-8") == "irreplaceable"
+    finally:
+        for lnk, _ in links:
+            if lnk.exists():
+                os.rmdir(lnk)

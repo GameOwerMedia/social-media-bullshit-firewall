@@ -463,6 +463,13 @@ def cmd_gate(a):
             verdicts = _read_json_file(a.verdicts, "the verdicts file")
             if not isinstance(verdicts, dict):
                 raise GT.GateError("the verdicts file must be a JSON object keyed by sentence id")
+            for sid, v in verdicts.items():
+                if not isinstance(v, dict):
+                    raise GT.GateError(f"verdict for {sid!r} must be a JSON object with g8 in {', '.join(AN.JUDGE_VALUES)}")
+                if "g9" in v:
+                    raise GT.GateError(f"verdict for {sid!r} sets g9; use --judge-a/--family-a and --judge-b/--family-b for a two-judge check")
+                if v.get("g8") not in AN.JUDGE_VALUES:
+                    raise GT.GateError(f"verdict for {sid!r} must set g8 to one of {', '.join(AN.JUDGE_VALUES)}")
             if verdicts:
                 judges = {"judges": 1, "mode": "single-judge", "note": "verdicts from a file (model families were not checked; not a cross-examination)"}
             else:
