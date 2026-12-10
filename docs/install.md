@@ -80,7 +80,11 @@ args = ["--from", "smbf[mcp] @ git+https://github.com/GameOwerMedia/social-media
 ```
 
 Tools (all read-only): `extract_claims`, `analyze_signals`, `validate_report`, `render_report`, `check_post`,
-`analyze_media`, `teardown_video`, `influencer_rating`, `judge_pack`, `cross_exam`. Through `uvx` the optional video teardown reports
+`analyze_media`, `teardown_video`, `influencer_rating`, `judge_pack`, `cross_exam`, `research_start`, `research_plan`,
+`research_results`, `research_fetch`, `research_read`, `research_evidence`, `research_gaps`, `research_next_round`, `gate`,
+`gate_judge_pack`, `read_public`. There is no MCP tool for the one-name account check (`smbf.py handle`), for the third-party
+reader proxy or for a tool location: those are command-line only. A research run lives under `$SMBF_HOME/research/<name>`; the
+tools take the name, never a path. Through `uvx` the optional video teardown reports
 `SKIPPED` because the vendored engine ships with the checkout, not with the package; use the install script for it. `check_post` has no stealth argument: stealth over MCP needs `SMBF_STEALTH=1` in the
 server's own environment.
 ChatGPT connects only to remote MCP servers over HTTPS, so the local stdio server cannot be added directly (untested).

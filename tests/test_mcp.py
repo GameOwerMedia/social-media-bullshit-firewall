@@ -3,7 +3,8 @@ from helpers import valid_report
 
 
 def test_tools_are_listed():
-    assert set(M.TOOLS) == {"extract_claims", "analyze_signals", "validate_report", "render_report", "check_post", "analyze_media", "teardown_video", "influencer_rating", "judge_pack", "cross_exam"}
+    assert set(M.TOOLS) == {"extract_claims", "analyze_signals", "validate_report", "render_report", "check_post", "analyze_media", "teardown_video", "influencer_rating", "judge_pack", "cross_exam",
+                              "research_start", "research_plan", "research_results", "research_fetch", "research_read", "research_evidence", "research_gaps", "research_next_round", "gate", "gate_judge_pack", "read_public"}
     for fn in M.TOOLS.values():
         assert fn.__doc__
 

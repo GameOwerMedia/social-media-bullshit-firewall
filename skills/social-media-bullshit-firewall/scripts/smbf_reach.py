@@ -1609,7 +1609,7 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _load_reference_fetcher():
+def default_fetcher():
     """The one fetcher of the repository (smbf_netfetch, on the smbf_net guard). This file's own folder is put on the module
     path first, so it also works under python -I, and a module of the same name in the current directory is never loaded."""
     here = str(Path(__file__).resolve().parent)
@@ -1640,7 +1640,7 @@ def main(argv=None, *, http_get=None, env=None, stdout=None, stderr=None, now=No
         if args.cmd == "web" and args.via and args.via not in args.allow_third_party:
             print(f"refused: {OPT_IN_REQUIRED}: --via {args.via} sends the URL to a third party; add --allow-third-party {args.via} to confirm", file=stderr)
             return 2
-        reach = Reach(http_get or _load_reference_fetcher(), now=now, clock=clock, sleep=sleep, runner=runner, env=env,
+        reach = Reach(http_get or default_fetcher(), now=now, clock=clock, sleep=sleep, runner=runner, env=env,
                       allow_third_party=args.allow_third_party)
         c = args.cmd
         if c == "web":
