@@ -36,3 +36,36 @@ def test_check_post_report_says_stealth_off_by_default():
     r = M.check_post(text="Unemployment rose to 12% in November.", offline=True)
     assert r["report"]["fetch"]["stealth"] is False
     assert "stealth: off" in r["markdown"]
+
+
+def test_check_post_has_no_stealth_argument_a_model_could_set():
+    """Stealth is a human decision. Before the fix a model (or a page talking to it) could pass stealth=True."""
+    import inspect
+    assert "stealth" not in inspect.signature(M.check_post).parameters
+    try:
+        M.check_post(text="x", offline=True, stealth=True)
+        raise AssertionError("stealth=True must be rejected")
+    except TypeError:
+        pass
+
+
+def test_mcp_stealth_only_from_the_servers_environment(monkeypatch):
+    seen = {}
+
+    def fake_ingest(url=None, text=None, offline=False, stealth=False, **kw):
+        seen["stealth"] = stealth
+        return {"status": "OK", "text": "Unemployment rose to 12% in November.", "source": "pasted", "untrusted": True,
+                "stealth": False, "stealth_requested": bool(stealth), "backend": None, "injection_hints": [], "notes": []}
+    monkeypatch.setattr(M.I, "ingest", fake_ingest)
+    M.check_post(text="x", offline=True)
+    assert seen["stealth"] is False
+    monkeypatch.setenv("SMBF_STEALTH", "1")
+    M.check_post(text="x", offline=True)
+    assert seen["stealth"] is True
+
+
+def test_mcp_tool_list_does_not_widen_what_leaves_the_machine():
+    import inspect
+    for name, fn in M.TOOLS.items():
+        params = set(inspect.signature(fn).parameters)
+        assert not params & {"stealth", "allow_online", "teardown_allow_online", "api_key", "key"}, name

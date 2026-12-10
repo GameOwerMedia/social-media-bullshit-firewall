@@ -5,19 +5,26 @@ Tools (all read-only):
   analyze_signals(text, posts?, account?) AI-generation, spam, bot, repost and coordination evidence (offline)
   validate_report(report)                schema and verdict-scale rules (offline)
   render_report(report, lang?)           BULLSHIT LEVEL (0-999) and markdown; refuses an invalid report (offline)
-  check_post(url?, text?, offline?, stealth?)  one link or pasted text in, a draft report out (stealth is opt-in and real)
+  check_post(url?, text?, offline?)     one link or pasted text in, a draft report out. There is NO stealth argument: a model (or a
+                                         page that talks to it) cannot switch stealth on. Stealth runs only when the person who starts
+                                         the server sets SMBF_STEALTH=1 in its environment; the report then says "stealth: on".
   analyze_media(path, frames?, ocr?, speech?)  metadata, C2PA, frames, OCR, transcript of a local file; AI media signals
   judge_pack(report)                     the prompt a judge answers (evidence in one delimited, untrusted block) (offline)
   cross_exam(report, answer_a?, family_a?, answer_b?, family_b?)  two judges from two DIFFERENT model families, or an explicit
                                          SINGLE_FAMILY / UNVERIFIED mark; judges not supplied come from the server's environment (keys never over MCP)
   teardown_video(path, compare_with?)    shot-by-shot teardown of a local video (vendored rea-video, offline, minutes of CPU); evidence only.
-                                         The online options (VLM, downloads) are deliberately NOT exposed here: owner-only, CLI flag.
+                                         The online options (VLM, downloads) are deliberately NOT exposed here: CLI flag only.
   influencer_rating(target, public, platform?, data?, online?, judges?)  INFLUENCER RATING (0-100, its own scale) of a PUBLIC account;
                                          offline from data (e.g. X API public_metrics from the agent's tools), online only from allowed public APIs.
 
+What leaves the machine over MCP: check_post fetches the one URL it is given (public hosts only, same guard as the CLI);
+influencer_rating(online=True) calls the public Bluesky, Mastodon or YouTube APIs; cross_exam calls the judge models that the
+server's own environment configures. Nothing else goes out, and no tool takes a key or an option that widens this.
+
 Pattern from the sibling AIBF (aibf_mcp.py; see NOTICE.md): the official MCP Python SDK is an
-optional extra (pip install "smbf[mcp]"), and stdout belongs to the JSON-RPC stream, so anything the
-engine prints goes to stderr while a tool runs. No code is imported from AIBF.
+optional extra (pip install "smbf[mcp] @ git+https://github.com/GameOwerMedia/social-media-bullshit-firewall"; the name smbf is
+not on PyPI), and stdout belongs to the JSON-RPC stream, so anything the engine prints goes to stderr while a tool runs.
+No code is imported from AIBF.
 """
 from __future__ import annotations
 
@@ -75,11 +82,12 @@ def render_report(report: dict, lang: str = "en") -> dict:
     return {"level": L.level(report), "markdown": R.render(report, lang=lang)}
 
 
-def check_post(url: str | None = None, text: str | None = None, offline: bool = False, stealth: bool = False) -> dict:
-    """One link (or pasted text) in, a draft report and markdown out. stealth is opt-in and real (headless browser, realistic fingerprint); the report says stealth: on and names the backend. Never past a login, paywall or CAPTCHA."""
+def check_post(url: str | None = None, text: str | None = None, offline: bool = False) -> dict:
+    """One link (or pasted text) in, a draft report and markdown out. Public hosts only; a login, paywall or CAPTCHA page is BLOCKED_BY_SITE (ask the user to paste the text). There is no stealth option here: it is a human decision (the CLI flag --stealth, or SMBF_STEALTH=1 in the server's environment), and the report always says stealth: on or off."""
     import smbf
+    import smbf_stealth
     with contextlib.redirect_stdout(sys.stderr):
-        ing = I.ingest(url=url, text=text, offline=offline, stealth=stealth)
+        ing = I.ingest(url=url, text=text, offline=offline, stealth=smbf_stealth.stealth_enabled(False))
         if ing.get("status") != "OK" or not ing.get("text"):
             return {"status": ing.get("status"), "note": ing.get("note")}
         rep = smbf.build_draft(ing, url=url)
@@ -170,7 +178,7 @@ TOOLS = {"extract_claims": extract_claims, "analyze_signals": analyze_signals, "
 
 def main() -> int:
     if importlib.util.find_spec("mcp") is None:
-        print('The MCP server needs the optional SDK: pip install "smbf[mcp]"', file=sys.stderr)
+        print('The MCP server needs the optional SDK: pip install "smbf[mcp] @ git+https://github.com/GameOwerMedia/social-media-bullshit-firewall"', file=sys.stderr)
         return 2
     try:
         from mcp.server.mcpserver import MCPServer as _Server  # mcp 2.x

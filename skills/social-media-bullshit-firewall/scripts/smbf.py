@@ -26,7 +26,7 @@ the report schema, the BULLSHIT LEVEL (0-999) and the rendered report.
   smbf.py template [--url U] | validate R | level R | render R [--lang en|pl]
   smbf.py judge-pack R | cross-exam [--report R [--out R2]] [--a A --family-a F] [--b B --family-b F]
                                      (two judges from two DIFFERENT model families; the report says VERIFIED, SINGLE_FAMILY or UNVERIFIED)
-  smbf.py doctor | mcp [--list]
+  smbf.py doctor [--require NAMES] | mcp [--list]
 
 Read-only: no login, no cookies, no posting, no CAPTCHA solving, no paywall bypass. --stealth is
 opt-in and real (a headless browser with a realistic fingerprint, see smbf_stealth.py); the report says
@@ -503,21 +503,47 @@ def _finish_teardown(a, td, out, title, url, video=None):
     return 0 if td.get("status") in ("OK", "SKIPPED") else 3
 
 
-def cmd_doctor(a):
+REQUIRABLE = ("exiftool", "c2patool", "ffmpeg", "ffprobe", "yt-dlp", "maigret", "mcp", "rapidocr", "faster_whisper", "stealth", "teardown")
+
+
+def doctor_report(require=()) -> dict:
+    """What is installed, and which REQUIRED things are missing. Required always means a Python that can run the engine;
+    `require` adds named optional tools (a user or a CI job that needs them says so). A path counts only when it is not empty."""
     ok, py = ST.availability()
-    _print_json({
+    maigret = H.maigret_path()
+    media = ME.tool_status()
+    td = TD.availability()
+    extras = {m: importlib.util.find_spec(m) is not None for m in ("mcp", "rapidocr", "faster_whisper")}
+    tool_ok = {k: bool(media.get(k, {}).get("present")) and bool(media.get(k, {}).get("path")) for k in ("exiftool", "c2patool", "ffmpeg", "ffprobe", "yt-dlp")}
+    present = {"python": sys.version_info >= (3, 11), "engine": True, "maigret": bool(maigret) and Path(maigret).exists(),
+               "stealth": bool(ok), "teardown": td.get("status") == "OK", **extras, **tool_ok}
+    names = ["python", "engine"] + [n for n in require if n not in ("python", "engine")]
+    unknown = [n for n in names if n not in present]
+    missing = [n for n in names if n in present and not present[n]] + [f"{n} (unknown name)" for n in unknown]
+    return {
         "version": VERSION, "python": sys.version.split()[0], "home": str(home()), "level_max": L.LEVEL_MAX,
-        "maigret_wrapper": {"path": H.maigret_path(), "present": Path(H.maigret_path()).exists()},
-        "media_tools": ME.tool_status(),
-        "teardown": TD.availability(),
+        "ok": not missing, "required": names, "missing_required": missing,
+        "maigret": {"path": maigret, "present": present["maigret"]},
+        "media_tools": media,
+        "teardown": td,
         "influencer_rating": {"scale": f"0-{RT.RATING_MAX}", "online_sources": list(RT.ONLINE), "youtube_key_set": bool(os.environ.get("SMBF_YOUTUBE_API_KEY"))},
         "stealth": {"default": "off", "available": ok, "worker_python": py if ok else None, "reason": None if ok else py,
                     "note": "opt-in only (--stealth or SMBF_STEALTH=1); never passes a login, paywall or CAPTCHA"},
-        "python_extras": {m: importlib.util.find_spec(m) is not None for m in ("mcp", "rapidocr", "faster_whisper")},
+        "python_extras": extras,
         "cross_exam": X.env_status(),
         "stealth_default": False,
-        "note": "A poster's IP address is not public; SMBF does not try to obtain it.",
-    })
+        "note": "A poster's IP address is not public; SMBF does not try to obtain it. Exit code 1 when a required thing is missing "
+                "(always: Python 3.11+; add more with --require, for example --require exiftool,ffmpeg).",
+    }
+
+
+def cmd_doctor(a):
+    require = [n.strip() for chunk in (a.require or []) for n in chunk.split(",") if n.strip()]
+    rep = doctor_report(require)
+    _print_json(rep)
+    if rep["missing_required"]:
+        print("MISSING (required): " + ", ".join(rep["missing_required"]), file=sys.stderr)
+        return 1
     return 0
 
 
@@ -651,8 +677,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--ocr", action="store_true")
     s.add_argument("--speech", action="store_true")
     s.set_defaults(fn=cmd_media)
-    sub.add_parser("doctor").set_defaults(fn=cmd_doctor)
-    s = sub.add_parser("mcp", help="stdio MCP server (pip install \"smbf[mcp]\")")
+    s = sub.add_parser("doctor", help="what is installed; exit code 1 when a required thing is missing (always Python 3.11+)")
+    s.add_argument("--require", action="append", metavar="NAMES",
+                   help="comma-separated optional things that must be present, else exit 1: " + ", ".join(REQUIRABLE))
+    s.set_defaults(fn=cmd_doctor)
+    s = sub.add_parser("mcp", help="stdio MCP server (needs the optional MCP SDK, see docs/install.md)")
     s.add_argument("--list", action="store_true", help="print the tool names and exit (no MCP SDK needed): a quick install check")
     s.set_defaults(fn=cmd_mcp)
     return p

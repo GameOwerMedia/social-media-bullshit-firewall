@@ -118,3 +118,27 @@ def test_check_with_media_adds_media_part_and_separate_ai_signals(monkeypatch, c
     assert [s["modality"] for s in rep["ai_signals"] if s["signal"] == "visual artifacts"] == ["media"]
     md = (out / "report.md").read_text(encoding="utf-8")
     assert "## AI media signals" in md and "| AI media | 35 |" in md
+
+
+def test_doctor_exit_code_follows_what_is_required(clean_env, tmp_path):
+    env = {**clean_env, "PATH": str(tmp_path / "empty-path")}  # no optional tool can be found
+    ok = run(env, "doctor")
+    d = json.loads(ok.stdout)
+    assert ok.returncode == 0 and d["ok"] is True and d["required"] == ["python", "engine"] and d["missing_required"] == []
+    bad = run(env, "doctor", "--require", "exiftool,ffmpeg")
+    assert bad.returncode == 1 and "MISSING (required): exiftool, ffmpeg" in bad.stderr
+    assert json.loads(bad.stdout)["ok"] is False
+    assert run(env, "doctor", "--require", "not-a-tool").returncode == 1  # a typo must not pass as "nothing required"
+
+
+def test_doctor_never_reports_a_tool_as_present_with_an_empty_path(monkeypatch):
+    """Before the fix Path("").exists() is True, so a missing maigret was reported as present."""
+    import smbf
+    monkeypatch.setattr(smbf.H, "maigret_path", lambda: "")
+    rep = smbf.doctor_report(["maigret"])
+    assert rep["maigret"] == {"path": "", "present": False}
+    assert rep["missing_required"] == ["maigret"] and rep["ok"] is False
+    monkeypatch.setattr(smbf.ME, "tool_status", lambda: {"exiftool": {"present": True, "path": ""}, "c2patool": {"present": False, "path": None},
+                                                         "ffmpeg": {"present": False, "path": None}, "ffprobe": {"present": False, "path": None},
+                                                         "yt-dlp": {"present": False, "path": None}})
+    assert "exiftool" in smbf.doctor_report(["exiftool"])["missing_required"]
