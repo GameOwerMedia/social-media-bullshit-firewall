@@ -53,6 +53,15 @@ ALLOWED_PORTS = (80, 443)
 ALLOWED_METHODS = ("GET", "HEAD")
 DROPPED_HEADERS = ("cookie", "authorization", "proxy-authorization", "host", "content-length")
 CHUNK = 65536
+# sent when a caller passes no User-Agent, so no caller can forget it and an anonymous client is never what a site sees
+DEFAULT_USER_AGENT = "smbf-netfetch/1 (read-only fetcher of public pages; no login, no cookies; honest client)"
+
+
+def _with_user_agent(headers: dict) -> dict:
+    if not any(str(k).lower() == "user-agent" and str(v).strip() for k, v in headers.items()):
+        headers = {k: v for k, v in headers.items() if str(k).lower() != "user-agent"}
+        headers["User-Agent"] = DEFAULT_USER_AGENT
+    return headers
 
 _CGNAT_TOP_10_BITS = 0b0110010001           # 100.64.0.0/10, the shared address space: only used to word the refusal
 
@@ -189,6 +198,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
         if method not in ALLOWED_METHODS:
             raise Refused(f"method {method} is not allowed (GET and HEAD only)")
         hdrs = {k: str(v) for k, v in (headers or {}).items() if k.lower() not in DROPPED_HEADERS}
+        hdrs = _with_user_agent(hdrs)
         hdrs.setdefault("Accept-Encoding", "gzip")
         hdrs.setdefault("Connection", "close")
         deadline_at = clock() + deadline
@@ -250,6 +260,8 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                     current = nxt
                     continue
                 raw = b"" if method == "HEAD" else _read_body(resp, max_bytes, deadline_at, clock, host)
+            except FetchError:
+                raise                      # a refusal or a failure raised in here (the downgrade refusal, the deadline) keeps its type and message
             except socket.timeout:
                 raise FetchError(f"timeout reading {host}", "TIMEOUT") from None
             except (OSError, http.client.HTTPException) as exc:
@@ -282,7 +294,7 @@ def user_instance_get(url: str, headers: dict | None = None, timeout: float = DE
     if p.username is not None or p.password is not None:
         raise Refused("credentials in the instance URL are not allowed")
     op = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-    req = urllib.request.Request(url, headers={**(headers or {}), "Accept-Encoding": "identity"})
+    req = urllib.request.Request(url, headers={**_with_user_agent(dict(headers or {})), "Accept-Encoding": "identity"})
     try:
         with op.open(req, timeout=timeout) as r:
             raw = r.read(max_bytes + 1)

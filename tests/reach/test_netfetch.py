@@ -141,6 +141,36 @@ def test_https_to_http_redirect_downgrade_is_refused():
     assert len(log) == 1
 
 
+def test_a_default_user_agent_is_sent_when_the_caller_passes_none():
+    for hdrs in (None, {}, {"Accept": "text/html"}, {"user-agent": ""}):
+        f, log = fetcher([FakeResponse(200, [], b"ok")])
+        f("https://example.com/", "GET", hdrs)
+        sent = {k.lower(): v for k, v in log[0]["headers"].items()}
+        assert sent["user-agent"] == nf.DEFAULT_USER_AGENT and "smbf" in sent["user-agent"], hdrs
+        assert sum(1 for k in log[0]["headers"] if k.lower() == "user-agent") == 1
+    f, log = fetcher([FakeResponse(200, [], b"ok")])
+    f("https://example.com/", "GET", {"User-Agent": "tool/9"})
+    assert log[0]["headers"]["User-Agent"] == "tool/9"                           # the caller's own value is never replaced
+
+
+def test_a_refusal_raised_while_reading_keeps_its_type_and_message():
+    f, log = fetcher([FakeResponse(302, [("Location", "http://example.com/x")], b""), FakeResponse(200, [], b"forged")])
+    with pytest.raises(nf.Refused) as e:
+        f("https://example.com/x", "GET", {})
+    assert type(e.value) is nf.Refused and str(e.value) == "refusing https-to-http redirect downgrade" and e.value.code == "REFUSED_BY_GUARD"
+
+    class OddRefusal(nf.Refused, OSError):                 # a failure that is also an OSError must not become a generic CONNECT error
+        pass
+
+    class Exploding(FakeResponse):
+        def read(self, n=-1):
+            raise OddRefusal("refused while reading")
+    f, log = fetcher([Exploding(200, [], b"x")])
+    with pytest.raises(OddRefusal) as e:
+        f("https://example.com/", "GET", {})
+    assert str(e.value) == "refused while reading" and e.value.code == "REFUSED_BY_GUARD"
+
+
 def test_redirect_chain_is_followed_and_reported():
     f, log = fetcher([FakeResponse(301, [("Location", "/b")], b""), FakeResponse(302, [("Location", "https://other.example.org/c")], b""), FakeResponse(200, [], b"end")])
     r = f("https://example.com/a", "GET", {})
