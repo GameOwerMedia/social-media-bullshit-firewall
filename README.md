@@ -168,7 +168,7 @@ python $SMBF gate --run demo-run --report-json $D/report.json --out demo-report.
 python $SMBF render demo-report.json
 ```
 
-(Use a new `demo-run` name each time; a run folder is never overwritten. With a real page, `research fetch --run demo-run --url <address>`
+(`--run demo-run` makes the run folder `demo-run/` in the current directory, so run this from an empty scratch folder and use a new name each time; a run folder is never overwritten. With a real page, `research fetch --run demo-run --url <address>`
 replaces `add-text`; text you add yourself is marked `agent-supplied` and proves only that the passage is in what you stored.)
 The first gate command prints a JSON record and writes the note below to `demo-gated.md`:
 
