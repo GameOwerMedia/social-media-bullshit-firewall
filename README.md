@@ -312,7 +312,9 @@ limit" show what it cannot see: a wrong sentence that keeps every number, date, 
 invented cause, swapped roles, a swapped ordinary noun). The gate also cannot catch a source that is itself wrong, satirical or
 fabricated but looks primary; evidence that was never fetched; cherry-picking (it sees only the sentences it is given); numbers
 written in words beyond twenty, relative dates, currency conversion or languages other than English and Polish; and injected text
-that no rule matches. Without the two judges the gate cannot see meaning: an antonym, an invented verb, before and after
+that no rule matches. It also does not see that "the tower" in the passage is the "Eiffel Tower" of the sentence: every name of a
+sentence must stand in the cited passage, so a correct sentence is marked UNSUPPORTED when the quoted span uses another word for
+the thing; quote a span that contains the name the sentence uses, or cite a second item that does. Without the two judges the gate cannot see meaning: an antonym, an invented verb, before and after
 swapped, swapped roles, an invented cause. In an outside trial of 12 such sentences (reported to me, not reproduced here), 8 stayed
 in the report in strict mode, marked SINGLE-SOURCE. It reduces unsupported sentences and reports how many it removed or marked; it does not make a report true.
 The rules were set on the small fixture set, not on real reports.
@@ -427,13 +429,16 @@ page (`OK`).
 | `reddit` | not available without login: logged-out requests are blocked, so the reader makes no request |
 | third-party reader proxy: `python $SMBF read --allow-third-party jina web URL --via jina` (the flag may also come after the address) | opt-in per call, command line only: the address you are reading is sent to r.jina.ai, and it is used only for script-only or broken pages, never after a block, a login or a robots refusal. The command was run once on 2026-12-10 against `https://example.com/`: the page was readable directly, so nothing was sent to the third party; the proxy path itself is covered by offline tests only |
 
-`web` and `feed` read the site's robots.txt first, with one policy (RFC 9309): an answer in the 4xx range (401, 403, 404, 410 ...) means
-the site has no rules and the page is read; a 5xx answer, an unreachable file, a redirect to another host or a file longer than the read limit
-means the rules are unknown, so the page is **not** fetched and the result is `ROBOTS_UNREADABLE` ("could not read robots.txt, assumed
-disallowed"), which is not a statement by the site and never `NOT_FOUND`; a rule that disallows the path is `DISALLOWED_BY_ROBOTS`. A 429 is
-a rate limit and stops the call. `read --ignore-robots web URL` skips the check for one call (command line only, before the reader name,
-with a note on stderr and in the result; there is no such argument over MCP). The post reader of `check` and `research fetch` read the
-one page you name and do not consult robots.txt. The third-party proxy receives the address with its query string (checked once on 2026-12-10
+`read web`, `read feed` and `research fetch` read the site's robots.txt first, with one policy (RFC 9309, `smbf_robots.py`): an answer in the
+4xx range (401, 403, 404, 410 ...) means the site has no rules and the page is read; a 5xx answer, an unreachable file or a redirect to
+another host means the rules are unknown, so the page is **not** fetched and the result is `ROBOTS_UNCHECKED` ("could not read robots.txt,
+assumed disallowed"), which is not a statement by the site and never `NOT_FOUND`; a rule that disallows the path is
+`DISALLOWED_BY_ROBOTS`. A file is read up to 512,000 bytes (RFC 9309 asks for at least 500 KiB) and parsed as far as it goes; a rule cut in
+the middle of a line is dropped. A 429 on a reader is a rate limit and stops the call. The opt-out is a command-line option for one call:
+`read --ignore-robots web URL` (before the reader name) and `research fetch --ignore-robots`; both print a note, and no MCP tool has
+such an argument. **The post reader of `check` is exempt on purpose**: it opens the one post address you pasted, as a person's browser
+would, and is not crawling a site; a robots.txt rule about crawlers is not a rule about that. (`research search` asks your own search
+instance, not a site, and is exempt for the same reason.) The third-party proxy receives the address with its query string (checked once on 2026-12-10
 against `https://example.com/?probe=1`: the service reported that exact address as its source).
 
 `web --archive-fallback` reads an Internet Archive capture only when the live page is gone or down, never after a block. Over MCP there is no
@@ -444,7 +449,7 @@ option for the third-party proxy and no way to name a tool location.
 | Command | What is sent, and to whom |
 |---|---|
 | `check <url>` | one GET of that page (and of each redirect hop) from your address; a HEAD to each linked site with `--domains` |
-| `research fetch`, `read web` | one GET per page you name or that a result list names, from your address; `read web` also asks the site's robots.txt |
+| `research fetch`, `read web` | one GET per page you name or that a result list names, from your address, after one GET of the site's robots.txt (once per site) |
 | `research search` | the query, to the SearXNG instance you configured |
 | `research results`, `add-text`, `evidence`, `gaps`, `gate` | nothing: they work on the run folder on your disk |
 | `read` for a platform | the name or address you give, to that platform's public API (GitHub, Wikipedia, Wikidata, Mastodon instance, Bluesky, Hacker News, Crossref, Internet Archive) |
@@ -518,9 +523,13 @@ python -m pytest -q
 ```
 
 The suite has two groups that come from the research and reach modules and run in the same command: `tests/research` (145 tests: the 117 unittest
-cases of the store, the research engine and the answer gate, plus 28 regression tests for the gaps listed above) and `tests/reach` (721 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher, the User-Agent on the wire).
+cases of the store, the research engine and the answer gate, plus 28 regression tests for the gaps listed above) and `tests/reach` (728 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher, the User-Agent on the wire).
 `python -m pytest -q tests/research tests/reach` runs just those; `python -m unittest discover -s tests/research` runs the first group
 with unittest. The catch rate above comes from `python tests/research/catch_rate.py`.
+
+The whole suite is 1350 tests (`python -m pytest --collect-only -q` prints the number); a test pins this sentence to the collected count.
+On the Windows development machine every one passes except the skips (tests that need an optional tool, another operating system or a
+symbolic-link right): 17 at the time of writing.
 
 The unit tests are offline: the test setup makes sockets and DNS raise and clears `SMBF_*` variables, and the fixtures are
 fictional. CI (GitHub Actions) runs them on Linux and Windows with Python 3.11 and 3.14, runs the two installers against the

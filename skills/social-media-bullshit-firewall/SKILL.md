@@ -87,7 +87,9 @@ rea-video (JuneYaooo, Apache-2.0, audited commit 70a0d5e; `vendor/rea-video/`, s
    Online options (`--vlm`, `--env-file`, downloads) stay off unless the user says yes for this job.
 
 ### 2. Claims
-Read the draft claims. Split compound sentences, merge duplicates, fix types: FACT, OPINION, PREDICTION,
+Read the draft claims. **You split compound claims yourself, before any research**: the intake keeps "The tower is 330 metres tall
+and opened in 1889." as one claim, and it must become two ("The tower is 330 metres tall.", "The tower opened in 1889."), because
+each fact gets its own sub-question, its own evidence and its own verdict. Merge duplicates, fix types: FACT, OPINION, PREDICTION,
 SATIRE, QUESTION. Give each claim a centrality 1-3 (how much the post depends on it).
 
 ### 3. Research (deep, with the engine)
@@ -129,9 +131,33 @@ name, and it is also accepted after the address) sends the address to a third pa
 user says yes for that address.
 
 ### 4. Verdict
-TRUE, MOSTLY_TRUE, MIXED, MISLEADING, MOSTLY_FALSE, FALSE, UNVERIFIABLE or UNREACHABLE with a confidence (HIGH
-needs a primary source or two independent origins) and one to three sentences of rationale. Set
-`"researched": true`. Add manipulation codes (docs/verdict-scale.md).
+After the research, let the engine print the skeleton of the report from the run, with the stored evidence already in it:
+`smbf.py research report-skeleton --run RUN --post-url <the post's address> > report.json` (one claim per sub-question, so plan one
+sub-question per claim). It leaves the judgements empty; you fill exactly these and nothing else, then run `smbf.py validate report.json`:
+
+- `verdict`: one of these words, nothing else: `TRUE`, `MOSTLY_TRUE`, `MIXED`, `MISLEADING`, `MOSTLY_FALSE`, `FALSE`,
+  `UNVERIFIABLE`, `UNREACHABLE`. Not `VERIFIED`, `REFUTED`, `CONFIRMED` or `SUPPORTED`: the validator refuses them. An opinion,
+  prediction, satire or question has the verdict `NOT_A_CLAIM`.
+- `confidence`: `HIGH`, `MEDIUM` or `LOW`. `HIGH` needs one evidence item with `"source_type": "PRIMARY"` (a source you tagged
+  `research tag --kind primary`) or two evidence items with different `origin` values (the skeleton fills the origin with the
+  engine's cluster id, so syndicated copies are one origin). Otherwise write `MEDIUM` or `LOW`.
+- `rationale`: one to three sentences; every factual sentence ends with `[S#:e#]` (step 9 checks them).
+- `evidence[].stance`: `SUPPORTS`, `REFUTES`, `CONTEXT` or `NEUTRAL`. Delete an evidence item that does not bear on the claim.
+- `"researched": true` stays. Add manipulation codes if they apply (docs/verdict-scale.md).
+
+Every evidence item needs the real address of the stored source in `url` (an `http://` or `https://` address, the one the engine
+stored; never `S1` and never a bare site name), a `source_type` of `PRIMARY`, `SECONDARY`, `FACT_CHECK`, `TERTIARY` or `SOCIAL`, and
+a `stance`. A filled claim from a research run (the engine's own demo, `docs/examples/research-demo/report.json`):
+
+```json
+{"id": "c1", "text": "The new Harbor Bridge opened in March 2024 and is 1,420 metres long.", "claim_type": "FACT", "centrality": 3,
+ "researched": true, "verdict": "MIXED", "confidence": "LOW",
+ "rationale": "The Harbor Bridge in Marlowe Bay opened on 12 March 2024. [S1:e1] The bridge is 1,420 metres long. [S1:e2]",
+ "evidence": [{"url": "https://news-a.example/harbor-bridge", "source_type": "SECONDARY", "stance": "SUPPORTS"}]}
+```
+
+(That claim is still a compound one; you would split it into two claims first. The skeleton also carries `cited` and `quotes` in
+each evidence item so you can see which passage backs which claim; they do no harm in the final report.)
 
 ### 5. AI signals, accounts and spread
 AI text and AI media are scored apart (docs/verdict-scale.md): each adds at most 50 points and only when its
@@ -201,6 +227,10 @@ stored page, and the sentence's numbers, dates, names and negations must be in t
 `[UNSUPPORTED G#: reason]` in place; `--strict` removes it. The report gets an `answer_gate` block with the counts per label, and the
 rendered report prints it as "Answer gate". The gate never changes a verdict.
 
+- **Quote a span that contains the name the sentence uses.** The gate checks that every name of the sentence is in the cited passage:
+  "The Eiffel Tower is 330 metres tall. [S1:e1]" is marked UNSUPPORTED when the passage you cited says "The tower is 330 metres"
+  and never writes "Eiffel". Cite a passage that names it (the sentence before, or a heading) or add a second evidence item that
+  does, or write the sentence with the words the passage uses. This is the gate working as designed, not an error to argue with.
 - Show the user the header with its counts and the verdicts it lists as having no surviving sentence. Fix those with better evidence
   (more research); never restore a removed sentence by editing its citation.
 - Entailment (does the passage really mean what the sentence says) is not checked by the gate. Without a judge the header says

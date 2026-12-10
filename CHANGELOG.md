@@ -69,10 +69,20 @@ Fixed
 - yt-dlp: a file that is a symlink into the current folder is never run; `--proxy ""` is always passed; the caption track is
   fetched through the guarded fetcher instead of letting yt-dlp open its own connection; "429" counts as a rate limit only as
   "HTTP Error 429" or "too many requests", not as part of a video id.
-- robots.txt, one policy (RFC 9309): a 4xx answer is "no rules"; a 5xx answer, an unreachable file, an off-host redirect or a file
-  longer than the read limit means the page is not fetched and the result is the new status `ROBOTS_UNREADABLE` ("could not read
-  robots.txt, assumed disallowed"), never "the site disallows" and never NOT_FOUND. `read --ignore-robots` skips the check for one call;
-  it exists on the command line only, not over MCP.
+- robots.txt, one policy (RFC 9309, `smbf_robots.py`) for `read web`, `read feed` and `research fetch`: a 4xx answer is "no rules";
+  a 5xx answer, an unreachable file or an off-host redirect means the page is not fetched and the result is the new status
+  `ROBOTS_UNCHECKED` ("could not read robots.txt, assumed disallowed"), never "the site disallows" and never NOT_FOUND; a long file is
+  parsed as far as 512,000 bytes and a rule cut in the middle is dropped. `read --ignore-robots` and `research fetch
+  --ignore-robots` skip the check for one call; they exist on the command line only, not over MCP. The post reader of `check`
+  opens the one pasted address like a browser and does not read robots.txt, by decision.
+- `handle check` refuses a repeated `--name` (and a repeated `--purpose`) before any request instead of checking the last one.
+- The two MCP tools that take a local file path, `analyze_media` and `teardown_video` (and its `compare_with`), validate it first:
+  one regular, readable file under a size cap, no symbolic link or junction, a plain error instead of a traceback; SECURITY.md
+  says exactly which tools take a path.
+- `smbf.py research report-skeleton --run RUN` prints a report skeleton from a run (claims with the stored evidence filled in,
+  judgements empty), and SKILL.md gives the exact verdict words, the evidence shape with a filled example, the confidence rule,
+  the rule that the agent splits compound claims before research, and the rule to quote a span that names the thing the sentence
+  names (README lists it under what the gate does not see).
 - The fetcher sends its own User-Agent when a caller passes none; a refusal or failure raised while a response is read keeps its
   type and message. A replace that fails with a Windows sharing violation is retried for about three seconds, not 0.1 s, so a
   concurrent writer under load no longer loses the write.

@@ -23,7 +23,7 @@ jobs:
       # three explicit steps so that neither set can silently drop out; each set has its own runner and its own count
       - name: "research tests (unittest cases for the store, the research engine and the answer gate and its regression tests; 145 expected)"
         run: python -m unittest discover -s tests/research -t tests/research
-      - name: "reach tests (pytest for the account-name rules, the public readers, the fetcher and the User-Agent on the wire; 721 pass, 2 skip)"
+      - name: "reach tests (pytest for the account-name rules, the public readers, the fetcher and the User-Agent on the wire; 728 pass, 2 skip)"
         run: python -m pytest -q -rs tests/reach
       - name: all other tests (pytest)
         run: python -m pytest -q -rs --ignore=tests/research --ignore=tests/reach
