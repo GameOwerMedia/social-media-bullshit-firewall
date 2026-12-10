@@ -50,8 +50,9 @@ same text or link), `--account account.json` (public profile numbers) and `--med
 c2patool or exiftool) when you have them.
 
 `--stealth` (opt-in, only when the user asks): a real stealth fetch for pages that serve an empty page to scripts.
-It never passes a login, paywall or CAPTCHA. Say in the answer whether stealth was on; the report's `Fetch` line
-already does.
+It never passes a login, paywall or CAPTCHA. It presents the request as an ordinary browser, which many sites' terms do not
+allow for automated access, so it is the user's call. It is a command-line flag only (over MCP the server's own `SMBF_STEALTH=1`
+decides). Say in the answer whether stealth was on; the report's `Fetch` line already does.
 
 Media: `check ... --media photo.jpg` (repeatable) or `smbf.py media <file> [--frames --ocr --speech]` gives
 exiftool metadata and the C2PA manifest as signals; `check "<url>" --clip` downloads the public clip with yt-dlp
