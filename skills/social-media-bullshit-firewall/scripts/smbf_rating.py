@@ -45,6 +45,7 @@ import urllib.parse
 from pathlib import Path
 
 import smbf_crossexam as X
+import smbf_md
 import smbf_signals as G
 from smbf_schema import FORBIDDEN_KEYS
 
@@ -665,17 +666,19 @@ T = {
            "insufficient": "not enough data for a number (coverage below {m} of 100): read the parts",
            "cols": "| Part | Weight | Status | Risk | Points | Source (retrieved) | Evidence |",
            "note": "Evidence and signals about a public account, not a verdict about a person. Unknown parts are left out, never counted as zero. It does not change the BULLSHIT LEVEL.",
+           "uncal": "Uncalibrated heuristic: the weights are starting values and no accuracy figure exists. A lead for a person to read, not an accusation.",
            "judges": "Cross-examination of interpretive parts", "third": "Third-party audits (shown, not scored)"},
     "pl": {"h": "Ocena influencera", "line": "INFLUENCER RATING", "risk": "ryzyko, wy\u017cej = wi\u0119cej czerwonych flag", "cov": "pokrycie",
            "insufficient": "za ma\u0142o danych na liczb\u0119 (pokrycie poni\u017cej {m} na 100): czytaj sk\u0142adniki",
            "cols": "| Sk\u0142adnik | Waga | Status | Ryzyko | Punkty | \u0179r\u00f3d\u0142o (pobrano) | Dowody |",
            "note": "Dowody i sygna\u0142y o publicznym koncie, nie werdykt o cz\u0142owieku. Brak danych to unknown, nigdy zero. Nie zmienia BULLSHIT LEVEL.",
+           "uncal": "Heurystyka bez kalibracji: wagi to warto\u015bci startowe, nie ma miary trafno\u015bci. Trop do przeczytania przez cz\u0142owieka, nie oskar\u017cenie.",
            "judges": "Weryfikacja sk\u0142adnik\u00f3w interpretacyjnych", "third": "Audyty zewn\u0119trzne (pokazane, nieliczone)"},
 }
 
 
-def _c(x):
-    return str(x if x is not None else "").replace("|", "\\|").replace("\n", " ")
+def _c(x, limit=None):
+    return smbf_md.cell(x, limit)
 
 
 def render(r: dict, lang="en", level=2) -> str:
@@ -684,8 +687,9 @@ def render(r: dict, lang="en", level=2) -> str:
     a = r.get("account") or {}
     L = [f"{h} {t['h']}: {_c(a.get('platform'))} @{_c(a.get('handle'))}", ""]
     num = f"{r['rating']} / {RATING_MAX}" if r.get("rating") is not None else f"? / {RATING_MAX}"
-    L.append(f"**{t['line']}: {num}** ({t['risk']}; {t['cov']} {r.get('coverage')} / 100)")
+    L.append(f"**{t['line']}: {num}** ({t['risk']}; {t['cov']} {_c(r.get('coverage'))} / 100)")
     L.append("")
+    L += [f"_{t['uncal']}_", ""]
     if r.get("rating") is None:
         L += [f"_{t['insufficient'].format(m=r.get('min_coverage', MIN_COVERAGE))}_", ""]
     bits = [f"{k}: {a[k]:,.0f}" if isinstance(a.get(k), float) else f"{k}: {a[k]}" for k in ("display_name", "followers", "following", "posts", "created_at") if a.get(k) is not None]
@@ -694,15 +698,15 @@ def render(r: dict, lang="en", level=2) -> str:
     L += [t["cols"], "|---|---|---|---|---|---|---|"]
     for p in r.get("parts") or []:
         s = p.get("source") or {}
-        src = f"{_c(s.get('name'))}" + (f" {s['url']}" if s.get("url") else "") + (f" ({_c(s.get('retrieved'))})" if s.get("retrieved") else "")
+        src = f"{_c(s.get('name'))}" + (f" {smbf_md.url(s['url'])}" if s.get("url") else "") + (f" ({_c(s.get('retrieved'))})" if s.get("retrieved") else "")
         risk = "unknown" if p.get("risk") is None else f"{p['risk']:.2f}"
-        L.append(f"| {_c(p.get('label'))} | {p.get('weight')} | {p.get('status')} | {risk} | {'-' if p.get('points') is None else p['points']} | {src} | {_c('; '.join(p.get('evidence') or []))[:400]} |")
+        L.append(f"| {_c(p.get('label'))} | {_c(p.get('weight'))} | {_c(p.get('status'))} | {risk} | {'-' if p.get('points') is None else _c(p['points'])} | {src} | {_c('; '.join(str(e) for e in p.get('evidence') or []), 400)} |")
     L.append("")
     ce = r.get("cross_exam") or {}
     if ce:
         L += [f"**{t['judges']}:** {ce.get('mode')}" + (f" ({', '.join(ce.get('families') or [])})" if ce.get("families") else "") + f". {_c(ce.get('rule'))}"
               + (f" {_c(ce.get('note'))}" if ce.get("note") else ""), ""]
     if r.get("third_party_audits"):
-        L += [f"**{t['third']}:**", ""] + [f"- {_c(x.get('name'))}: {_c(x.get('result'))} {x.get('url') or ''} ({_c(x.get('retrieved'))})" for x in r["third_party_audits"]] + [""]
+        L += [f"**{t['third']}:**", ""] + [f"- {_c(x.get('name'))}: {_c(x.get('result'))} {smbf_md.url(x.get('url')) if x.get('url') else ''} ({_c(x.get('retrieved'))})" for x in r["third_party_audits"]] + [""]
     L += [f"_{t['note']}_", ""]
     return "\n".join(L)

@@ -1,10 +1,10 @@
-# SMBF report: Fictional post about a flooded bridge
+# SMBF report: Fictional post about a flooded bridge (hand-written illustration, not the output of a real check)
 
 **BULLSHIT LEVEL: 861 / 999**
 
 A meme scale built from named parts, not a verdict.
 
-**Subject:** url: https://x.com/fictional_account/status/1000000000000000001; platform: x; author_handle: fictional_account; published: 2026-12-01; retrieved: 2026-12-09; language: en
+**Subject:** url: `https://x.com/fictional_account/status/1000000000000000001`; platform: x; author_handle: fictional_account; published: 2026-12-01; retrieved: 2026-12-09; language: en
 
 **Fetch:** stealth: off; backend: http (urllib, one plain GET, no cookies); source: fetched
 
@@ -22,14 +22,14 @@ A meme scale built from named parts, not a verdict.
 - Quote: "Northbridge bridge flooded yesterday" (post text, sentence 1)
 - Rationale: The same photo was published in 2019 by the city archive; it shows an older flood.
 - Evidence (1 independent origins):
-  - [PRIMARY, REFUTES] https://archive.example.net/photos/2019/flood-0042 (Northbridge City Archive (fictional))
+  - [PRIMARY, REFUTES] `https://archive.example.net/photos/2019/flood-0042` (Northbridge City Archive (fictional))
 - Manipulation flags: RECYCLED_MEDIA
 
 ### C2: Unemployment in Northbridge rose to 12% in November.
 
 - Rationale: The statistics office reports 12% for youth unemployment; the overall rate is 6.1%.
 - Evidence (1 independent origins):
-  - [PRIMARY, CONTEXT] https://stats.example.org/northbridge/2026-11 (Northbridge Statistics Office (fictional))
+  - [PRIMARY, CONTEXT] `https://stats.example.org/northbridge/2026-11` (Northbridge Statistics Office (fictional))
 - Manipulation flags: MISLEADING_BASELINE
 
 ### C3: The mayor is the worst mayor this city ever had.

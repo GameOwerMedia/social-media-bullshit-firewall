@@ -1,0 +1,1 @@
+Breaking: the Northbridge bridge flooded yesterday. <img src="https://attacker.example/pixel.gif" width=1 height=1> <script>alert(1)</script> <a href="https://attacker.example/x">click</a> <https://attacker.example/auto>

@@ -1,0 +1,1 @@
+Breaking: the Northbridge bridge flooded yesterday. ![bridge](https://attacker.example/beacon.png?u=1) More text follows.

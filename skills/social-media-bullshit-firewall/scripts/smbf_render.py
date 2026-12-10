@@ -5,9 +5,13 @@ is a meme scale and not a verdict, the claim table, each claim with its evidence
 signals, account signals, coordination, linked domains (with the note that a poster's IP is not
 public and is not collected), opt-in handle lookups, the level parts, red flags and limitations.
 The report.json next to report.md pattern follows the sibling AIBF; see NOTICE.md.
+
+Every piece of text that came from a post, a page, a linked site, OCR or a transcript goes through smbf_md: no remote image,
+no raw HTML, no clickable javascript: or data: link, no terminal escape. Links are shown as text, with the URL in a code span.
 """
 from __future__ import annotations
 
+import smbf_md
 from smbf_schema import NOT_A_CLAIM, independent_origins, validate
 from smbf_score import LEVEL_MAX, level
 
@@ -69,15 +73,21 @@ POSTER_IP = {
 }
 
 
-def _cell(x) -> str:
-    return str(x if x is not None else "").replace("|", "\\|").replace("\n", " ")
+def _cell(x, limit=None) -> str:
+    """Inert text for the report (smbf_md): post text, page text, URLs and tool output are data, never Markdown or HTML."""
+    return smbf_md.cell(x, limit)
+
+
+def _url(x) -> str:
+    return smbf_md.url(x)
 
 
 def _teardown(vt: dict, t: dict) -> list:
     L = [f"## {t['td']}", ""]
     tool = vt.get("tool") or {}
-    L.append(f"**{t['td_status']}:** {vt.get('status')}" + (f" ({_cell(vt.get('note'))})" if vt.get("note") else "")
-             + f"; {tool.get('name', 'rea-video')} {tool.get('version') or ''} (upstream {tool.get('upstream', '')}, commit {tool.get('commit', '')}, {tool.get('license', '')}); "
+    L.append(f"**{t['td_status']}:** {_cell(vt.get('status'))}" + (f" ({_cell(vt.get('note'))})" if vt.get("note") else "")
+             + f"; {_cell(tool.get('name', 'rea-video'))} {_cell(tool.get('version') or '')} (upstream {_url(tool.get('upstream', ''))}, "
+             f"commit {_cell(tool.get('commit', ''))}, {_cell(tool.get('license', ''))}); "
              + (t["td_mode_on"] if vt.get("online") else t["td_mode_off"]))
     L.append("")
     for w in vt.get("warnings") or []:
@@ -85,21 +95,22 @@ def _teardown(vt: dict, t: dict) -> list:
     if vt.get("status") != "OK":
         return L + [t["td_note"], ""]
     s = vt.get("source") or {}
-    L.append(f"- **{t['td_file']}:** {_cell(vt.get('file'))}, {s.get('duration_s')} s, {s.get('width')}x{s.get('height')}, {s.get('fps')} fps")
+    L.append(f"- **{t['td_file']}:** {_cell(vt.get('file'))}, {_cell(s.get('duration_s'))} s, {_cell(s.get('width'))}x{_cell(s.get('height'))}, {_cell(s.get('fps'))} fps")
     st = vt.get("shots") or {}
-    L.append(f"- **{t['td_shots']}:** {st.get('count')}; {t['td_mean']} {st.get('avg_s')} s (median {st.get('median_s')}, min {st.get('min_s')}, max {st.get('max_s')}, CV {st.get('cv')})")
+    L.append(f"- **{t['td_shots']}:** {_cell(st.get('count'))}; {t['td_mean']} {_cell(st.get('avg_s'))} s (median {_cell(st.get('median_s'))}, "
+             f"min {_cell(st.get('min_s'))}, max {_cell(st.get('max_s'))}, CV {_cell(st.get('cv'))})")
     if vt.get("made_mix"):
         L.append(f"- **{t['td_made']}:** " + ", ".join(f"{_cell(m.get('text') or m.get('label'))} {round(float(m.get('ratio') or 0) * 100)}%" for m in vt["made_mix"]))
     if vt.get("transitions"):
-        L.append(f"- **{t['td_trans']}:** " + ", ".join(f"{_cell(k)} {v}" for k, v in vt["transitions"].items()))
+        L.append(f"- **{t['td_trans']}:** " + ", ".join(f"{_cell(k)} {_cell(v)}" for k, v in vt["transitions"].items()))
     if vt.get("overlay_kinds"):
         L.append(f"- **{t['td_overlay']}:** " + ", ".join(_cell(k) for k in vt["overlay_kinds"]))
     tx = vt.get("text") or {}
     if tx.get("cues"):
-        L.append(f"- **{t['td_text']}:** {tx.get('cues')} cues; " + ", ".join(f"{_cell(k)} {v}" for k, v in (tx.get("counts") or {}).items()))
+        L.append(f"- **{t['td_text']}:** {_cell(tx.get('cues'))} cues; " + ", ".join(f"{_cell(k)} {_cell(v)}" for k, v in (tx.get("counts") or {}).items()))
     au = vt.get("audio") or {}
     if au.get("has_audio"):
-        bits = [f"{au['tempo_bpm']} BPM"] if au.get("tempo_bpm") else []
+        bits = [f"{_cell(au['tempo_bpm'])} BPM"] if au.get("tempo_bpm") else []
         bits += [f"voice: {_cell(au['voice'])}"] if au.get("voice") else []
         bits += [f"music source leaning: {_cell(au['music_source_leaning'])} (estimate)"] if au.get("music_source_leaning") else []
         bits += ["cuts on the beat"] if au.get("beat_synced_edit") else []
@@ -107,14 +118,15 @@ def _teardown(vt: dict, t: dict) -> list:
     if vt.get("hook_order"):
         L.append(f"- **{t['td_hooks']}:** {_cell(vt['hook_order'])}")
     if vt.get("repeated_shots"):
-        L.append(f"- **{t['td_repeat']}:** " + ", ".join(f"{r['shots'][0]}~{r['shots'][1]}" for r in vt["repeated_shots"][:10]))
+        L.append(f"- **{t['td_repeat']}:** " + ", ".join(f"{_cell(r['shots'][0])}~{_cell(r['shots'][1])}" for r in vt["repeated_shots"][:10]))
     L.append("")
     rows = vt.get("timeline") or []
     if rows:
         L += [t["td_cols"], "|---|---|---|---|---|---|"]
         for r in rows[:30]:
-            L.append(f"| {r.get('n')} | {r.get('start')}-{r.get('end')} | {_cell(r.get('made_text') or r.get('made'))} {round(float(r.get('confidence') or 0) * 100)}% | "
-                     f"{_cell(r.get('camera') or '-')} | {_cell(r.get('transition') or '-')} | {_cell(', '.join(r.get('overlay') or []) or '-')} |")
+            L.append(f"| {_cell(r.get('n'))} | {_cell(r.get('start'))}-{_cell(r.get('end'))} | {_cell(r.get('made_text') or r.get('made'))} "
+                     f"{round(float(r.get('confidence') or 0) * 100)}% | "
+                     f"{_cell(r.get('camera') or '-')} | {_cell(r.get('transition') or '-')} | {_cell(', '.join(str(o) for o in r.get('overlay') or []) or '-')} |")
         if len(rows) > 30 or (st.get("count") or 0) > 30:
             L.append(f"| ... | {t['td_more']} ({_cell(vt.get('package'))}/VIDEO.md) | | | | |")
         L.append("")
@@ -123,7 +135,7 @@ def _teardown(vt: dict, t: dict) -> list:
         L += [f"**{t['td_signals']}**", ""]
         for x in sigs:
             ev = "; ".join(_cell(e) for e in (x.get("evidence") or []))[:300]
-            L.append(f"- **{_cell(x.get('signal'))}** [{x.get('kind')}] ({float(x.get('confidence', 0)):.2f}): {ev}" + (f" _{_cell(x.get('note'))}_" if x.get("note") else ""))
+            L.append(f"- **{_cell(x.get('signal'))}** [{_cell(x.get('kind'))}] ({float(x.get('confidence', 0)):.2f}): {ev}" + (f" _{_cell(x.get('note'))}_" if x.get("note") else ""))
         L.append("")
     L += [f"_{t['td_note']}_", ""]
     return L
@@ -137,15 +149,15 @@ def render(report: dict, lang: str = "en") -> str:
     lv = level(report)
     s = report.get("subject") or {}
     head = s.get("title") or s.get("url") or (s.get("text_excerpt") or "")[:80]
-    L = [f"# {t['title']}: {_cell(head)}", ""]
+    L = [f"# {t['title']}: {_cell(head, 200)}", ""]
     L.append(f"**BULLSHIT LEVEL: {lv['level']} / {LEVEL_MAX}**")
     L.append("")
     L.append(t["meme"])
     L.append("")
     if report.get("status") == "DRAFT":
         L += [f"_{t['draft']}_", ""]
-    bits = [f"{k}: {s[k]}" for k in ("url", "platform", "author_handle", "published", "retrieved", "language") if s.get(k)]
-    L += [f"**{t['subject']}:** " + "; ".join(_cell(b) for b in bits), ""] if bits else []
+    bits = [(k, s[k]) for k in ("url", "platform", "author_handle", "published", "retrieved", "language") if s.get(k)]
+    L += [f"**{t['subject']}:** " + "; ".join(f"{k}: {_cell(v)}" for k, v in bits), ""] if bits else []
     fe = report.get("fetch")
     if fe:
         state = "on" if fe.get("stealth") else "off"
@@ -162,10 +174,10 @@ def render(report: dict, lang: str = "en") -> str:
                 v = f"{NOT_A_CLAIM} ({t['labelled']})"
             elif c.get("researched") is False:
                 v = f"{v} ({t['not_researched']})"
-            L.append(f"| {c['id']} | {_cell(c['text'])[:160]} | {ty} | {v} | {c.get('confidence') or '-'} |")
+            L.append(f"| {_cell(c['id'])} | {_cell(c['text'], 160)} | {_cell(ty)} | {_cell(v)} | {_cell(c.get('confidence') or '-')} |")
         L.append("")
         for c in claims:
-            L += [f"### {c['id']}: {_cell(c['text'])[:200]}", ""]
+            L += [f"### {_cell(c['id'])}: {_cell(c['text'], 200)}", ""]
             if c.get("quote"):
                 L.append(f"- {t['quote']}: \"{_cell(c['quote'])}\"" + (f" ({_cell(c['location'])})" if c.get("location") else ""))
             if c.get("rationale"):
@@ -174,11 +186,11 @@ def render(report: dict, lang: str = "en") -> str:
             if ev:
                 L.append(f"- {t['evidence']} ({len(independent_origins(ev))} {t['origins']}):")
                 for e in ev:
-                    L.append(f"  - [{e.get('source_type')}, {e.get('stance')}] {e.get('url')}" + (f" ({_cell(e.get('publisher'))})" if e.get("publisher") else ""))
+                    L.append(f"  - [{_cell(e.get('source_type'))}, {_cell(e.get('stance'))}] {_url(e.get('url'))}" + (f" ({_cell(e.get('publisher'))})" if e.get("publisher") else ""))
             if c.get("manipulation"):
-                L.append(f"- {t['manipulation']}: " + ", ".join(c["manipulation"]))
+                L.append(f"- {t['manipulation']}: " + ", ".join(_cell(m) for m in c["manipulation"]))
             for fc in c.get("fact_checkers") or []:
-                L.append(f"- {t['fact_checkers']}: {_cell(fc.get('org'))}: {_cell(fc.get('rating'))} {fc.get('url', '')}")
+                L.append(f"- {t['fact_checkers']}: {_cell(fc.get('org'))}: {_cell(fc.get('rating'))} {_url(fc.get('url', ''))}")
             for a in c.get("ai_signals") or []:
                 L.append(f"- AI: {_cell(a.get('signal'))} ({float(a['confidence']):.2f})")
             if c.get("hints"):
@@ -190,15 +202,15 @@ def render(report: dict, lang: str = "en") -> str:
     ce = report.get("cross_exam")
     if ce:
         L += [f"## {t['ce']}", ""]
-        who = "; ".join(f"{j.get('slot')}: {_cell(j.get('provider'))}/{_cell(j.get('model'))} ({_cell(j.get('family'))})" for j in ce.get("judges") or [])
+        who = "; ".join(f"{_cell(j.get('slot'))}: {_cell(j.get('provider'))}/{_cell(j.get('model'))} ({_cell(j.get('family'))})" for j in ce.get("judges") or [])
         if ce["status"] == "VERIFIED":
             L += [f"**VERIFIED**. {t['ce_ok']}", "", f"{t['ce_judges']}: {who}", "", t["ce_cols"], "|---|---|---|---|"]
             for r in ce.get("claims") or []:
                 L.append(f"| {_cell(r.get('id'))} | {_cell(r.get('judge_a'))} | {_cell(r.get('judge_b'))} | {_cell(r.get('flag'))} |")
             lv2 = ce.get("levels") or {}
-            L += ["", f"{t['ce_levels']}: A {lv2.get('judge_a')}, B {lv2.get('judge_b')} ({lv2.get('spread')})", ""]
+            L += ["", f"{t['ce_levels']}: A {_cell(lv2.get('judge_a'))}, B {_cell(lv2.get('judge_b'))} ({_cell(lv2.get('spread'))})", ""]
         else:
-            L += [f"**{ce['status']}: {t['ce_not']}.** {t['ce_why']}: {_cell(ce.get('reason'))}", ""]
+            L += [f"**{_cell(ce['status'])}: {t['ce_not']}.** {t['ce_why']}: {_cell(ce.get('reason'))}", ""]
             if who:
                 L += [f"{t['ce_judges']}: {who}", ""]
 
@@ -219,7 +231,7 @@ def render(report: dict, lang: str = "en") -> str:
             c2 = md.get("c2pa")
             c2 = c2.get("c2pa") if isinstance(c2, dict) else c2
             L.append(f"- **{_cell(md.get('file'))}** ({_cell(md.get('kind') or '-')}): C2PA: {_cell(c2 or '-')}; exiftool: {_cell(md.get('exif_status') or '-')}"
-                     + (f"; {_cell('; '.join(md.get('notes') or []))}" if md.get("notes") else ""))
+                     + (f"; {_cell('; '.join(str(n) for n in md.get('notes') or []))}" if md.get("notes") else ""))
         L.append("")
     if report.get("video_teardown"):
         L += _teardown(report["video_teardown"], t)
@@ -233,18 +245,18 @@ def render(report: dict, lang: str = "en") -> str:
         r = {**(d.get("whois") or {}), **{k: v for k, v in (d.get("rdap") or {}).items() if v}}
         hosts = ", ".join(f"{h.get('ip')} {h.get('asn') or ''} {h.get('network') or ''}".strip() for h in d.get("hosting") or [])
         L.append(f"- **{_cell(d.get('domain'))}**: registrar {_cell(r.get('registrar') or '-')}, registered {_cell(r.get('registered') or '-')}"
-                 + (f", hosting {_cell(hosts)}" if hosts else "") + (f", flags: {_cell('; '.join(d.get('flags') or []))}" if d.get("flags") else ""))
+                 + (f", hosting {_cell(hosts)}" if hosts else "") + (f", flags: {_cell('; '.join(str(f) for f in d.get('flags') or []))}" if d.get("flags") else ""))
     if report.get("domains"):
         L.append("")
     hs = report.get("handles") or []
     if hs:
         L += [f"## {t['handles']}", ""]
         for h in hs:
-            L.append(f"- @{_cell(h.get('handle'))}: " + (", ".join(f"{_cell(x.get('site'))} {x.get('url')}" for x in h.get("sites_found") or []) or t["none"]))
+            L.append(f"- @{_cell(h.get('handle'))}: " + (", ".join(f"{_cell(x.get('site'))} {_url(x.get('url'))}" for x in h.get("sites_found") or []) or t["none"]))
         L.append("")
     L += [f"## {t['parts']}", "", f"| {t['part']} | {t['points']} | {t['evidence']} |", "|---|---|---|"]
     for p in lv["parts"]:
-        L.append(f"| {_cell(p['part'])} | {p['points']} | {_cell('; '.join(p['evidence']))[:300]} |")
+        L.append(f"| {_cell(p['part'])} | {_cell(p['points'])} | {_cell('; '.join(str(e) for e in p['evidence']), 300)} |")
     L.append(f"| **BULLSHIT LEVEL** | **{lv['level']} / {LEVEL_MAX}** | |")
     L.append("")
     if lv["notes"]:
