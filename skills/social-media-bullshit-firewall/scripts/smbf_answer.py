@@ -56,9 +56,12 @@ def build_document(report: dict, token: str | None = None) -> tuple[str, str, li
     for c in report.get("claims") or []:
         if not gateable(c):
             continue
+        cid = c.get("id")
+        if not isinstance(cid, str) or not cid or any(ch.isspace() for ch in cid):
+            raise GT.GateError(f"claim id {cid!r} must be a single token with no whitespace")
         head = f"## {token} {_ordinal(len(spans))}\n\n"
         body = str(c["rationale"]).strip() + "\n\n"
-        spans.append({"id": c["id"], "start": pos + len(head), "end": pos + len(head) + len(body)})
+        spans.append({"id": cid, "start": pos + len(head), "end": pos + len(head) + len(body)})
         parts.append(head + body)
         pos += len(head) + len(body)
     return "".join(parts), token, spans
@@ -98,9 +101,10 @@ def judge_verdicts(answer_a: dict | None = None, family_a: str | None = None, an
     out = {}
     for sid in ids:
         if pair:
-            out[sid] = {"g9": [got[0][0].get(sid, "SUPPORTED"), got[1][0].get(sid, "SUPPORTED")]}
-        else:
-            out[sid] = {"g8": got[0][0].get(sid, "SUPPORTED")}
+            if sid in got[0][0] and sid in got[1][0]:
+                out[sid] = {"g9": [got[0][0][sid], got[1][0][sid]]}
+        elif sid in got[0][0]:
+            out[sid] = {"g8": got[0][0][sid]}
     if pair:
         note = f"two judges from two model families ({fams[0]}, {fams[1]})"
         mode = "cross-examination"
@@ -142,6 +146,8 @@ def gate_report(report: dict, store, strict: bool = False, lang: str = "auto", v
     for i, m in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(body)
         sections[spans[i]["id"]] = body[m.end():end].strip()
+    if len(sections) != len(spans):
+        raise GT.GateError("two claims share one id; refusing to show a half-gated report")
     new = {**report, "claims": []}
     per_claim = []
     for c in report.get("claims") or []:

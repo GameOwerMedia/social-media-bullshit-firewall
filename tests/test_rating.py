@@ -218,6 +218,17 @@ def test_render_shows_third_party_audits_unscored():
     assert "audience quality 61/100" in md and "not scored" in md
 
 
+def test_render_escapes_cross_exam_mode_and_families():
+    r = R.rate(j("input_ok.json"))
+    r["cross_exam"]["mode"] = "CROSS\n\n![x](https://evil.example/b.png)"
+    r["cross_exam"]["families"] = ["anthropic\n\n![y](https://evil.example/c.png)"]
+    assert R.validate(r) == []
+    md = R.render(r)
+    assert "![x](https://evil.example/b.png)" not in md
+    assert "![y](https://evil.example/c.png)" not in md
+    assert "`https://evil.example/b.png`" in md and "`https://evil.example/c.png`" in md
+
+
 def test_platform_from_urls():
     assert R.platform_from("https://bsky.app/profile/fictional-creator.bsky.social") == ("bluesky", "fictional-creator.bsky.social")
     assert R.platform_from("https://www.youtube.com/@FictionalChannel") == ("youtube", "@FictionalChannel")

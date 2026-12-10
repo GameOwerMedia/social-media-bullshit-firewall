@@ -41,6 +41,19 @@ function Assert-AppDir([string]$Path, [string]$SourcePath) {
   $full = [IO.Path]::GetFullPath($Path).TrimEnd('\','/')
   $root = [IO.Path]::GetPathRoot($full).TrimEnd('\','/')
   if (-not $full -or $full -ieq $root) { Die '-Dir is the root of a drive: refusing' }
+  $cur = $full
+  while ($cur -and $cur -ine $root) {
+    try {
+      $attr = [IO.File]::GetAttributes($cur)
+      if ($attr -band [IO.FileAttributes]::ReparsePoint) {
+        if ($cur -ieq $full) { Die "-Dir ($full) is a link: refusing" }
+        Die "-Dir ($full) passes through a link ($cur): refusing"
+      }
+    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { }
+    $parent = [IO.Path]::GetDirectoryName($cur)
+    if (-not $parent) { break }
+    $cur = $parent.TrimEnd('\','/')
+  }
   $home1 = [IO.Path]::GetFullPath($UserHome).TrimEnd('\','/')
   if ($full -ieq $home1) { Die "-Dir is your home folder: refusing (it would be replaced). Choose a new folder, for example $home1\.smbf\app" }
   if (Test-Inside $home1 $full) { Die "-Dir ($full) contains your home folder: refusing" }
@@ -79,18 +92,18 @@ function Invoke-Py([string[]]$a) { $e = @($Py | Select-Object -Skip 1); & $Py[0]
 Say "SMBF: repository -> $Dir"
 if ($Source) {
   if (-not (Test-Path (Join-Path $Source "skills\$Skill\SKILL.md"))) { Die "-Source is not an SMBF checkout: $Source" }
-  Step { if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force $Dir | Out-Null
+  Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; New-Item -ItemType Directory -Force $Dir | Out-Null
          Get-ChildItem -Force $Source | Where-Object { $_.Name -notin '.git','__pycache__','.pytest_cache' } | Copy-Item -Recurse -Force -Destination $Dir } "copy $Source to $Dir"
 } elseif (Get-Command git -ErrorAction SilentlyContinue) {
   if (Test-Path (Join-Path $Dir '.git')) {
     if ($Ref -eq 'main') { Step { git -C $Dir pull --ff-only --quiet } "git -C $Dir pull --ff-only" }
     else { Step { git -C $Dir fetch --depth 1 --quiet origin $Ref; git -C $Dir checkout --quiet FETCH_HEAD } "git -C $Dir fetch --depth 1 origin $Ref, then check it out" }
   }
-  else { Step { if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force (Split-Path $Dir) | Out-Null; git clone --depth 1 --quiet --branch $Ref $RepoUrl $Dir } "git clone --depth 1 --branch $Ref $RepoUrl $Dir" }
+  else { Step { if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; New-Item -ItemType Directory -Force (Split-Path $Dir) | Out-Null; git clone --depth 1 --quiet --branch $Ref $RepoUrl $Dir } "git clone --depth 1 --branch $Ref $RepoUrl $Dir" }
 } else {
   Step { $zip = Join-Path ([IO.Path]::GetTempPath()) 'smbf-main.zip'; $tmp = Join-Path ([IO.Path]::GetTempPath()) ('smbf-' + [guid]::NewGuid())
          Invoke-WebRequest "$RepoUrl/archive/$Ref.zip" -OutFile $zip; Expand-Archive $zip $tmp
-         if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force $Dir | Out-Null
+         if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }; New-Item -ItemType Directory -Force $Dir | Out-Null
          Copy-Item -Recurse -Force (Join-Path (Get-ChildItem $tmp | Select-Object -First 1).FullName '*') $Dir; Remove-Item -Recurse -Force $zip, $tmp } "download $RepoUrl/archive/$Ref.zip"
 }
 $Src = Join-Path $Dir "skills\$Skill"

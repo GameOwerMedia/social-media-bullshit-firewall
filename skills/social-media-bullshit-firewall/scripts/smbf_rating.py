@@ -694,7 +694,7 @@ def render(r: dict, lang="en", level=2) -> str:
     L.append("")
     ce = r.get("cross_exam") or {}
     if ce:
-        L += [f"**{t['judges']}:** {ce.get('mode')}" + (f" ({', '.join(ce.get('families') or [])})" if ce.get("families") else "") + f". {_c(ce.get('rule'))}"
+        L += [f"**{t['judges']}:** {_c(ce.get('mode'))}" + (f" ({', '.join(_c(f) for f in ce.get('families') or [])})" if ce.get("families") else "") + f". {_c(ce.get('rule'))}"
               + (f" {_c(ce.get('note'))}" if ce.get("note") else ""), ""]
     if r.get("third_party_audits"):
         L += [f"**{t['third']}:**", ""] + [f"- {_c(x.get('name'))}: {_c(x.get('result'))} {smbf_md.url(x.get('url')) if x.get('url') else ''} ({_c(x.get('retrieved'))})" for x in r["third_party_audits"]] + [""]

@@ -458,7 +458,15 @@ def cmd_gate(a):
             pack = AN.judge_pack(store, report, a.lang) if report is not None else AN.pack_from_items(GT.judge_pack(store, text, lang=a.lang))
             _print_json(pack)
             return 0
-        verdicts, judges = (_read_json_file(a.verdicts, "the verdicts file"), {"judges": 0, "mode": "file", "note": "verdicts from a file"}) if a.verdicts else ({}, None)
+        verdicts, judges = {}, None
+        if a.verdicts:
+            verdicts = _read_json_file(a.verdicts, "the verdicts file")
+            if not isinstance(verdicts, dict):
+                raise GT.GateError("the verdicts file must be a JSON object keyed by sentence id")
+            if verdicts:
+                judges = {"judges": 1, "mode": "single-judge", "note": "verdicts from a file (model families were not checked; not a cross-examination)"}
+            else:
+                judges = {"judges": 0, "mode": "none", "note": "entailment not checked"}
         if a.judge_a or a.judge_b:
             verdicts, judges = AN.judge_verdicts(_read_json_file(a.judge_a, "judge A") if a.judge_a else None, a.family_a,
                                                  _read_json_file(a.judge_b, "judge B") if a.judge_b else None, a.family_b)

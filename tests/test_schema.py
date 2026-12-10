@@ -101,3 +101,53 @@ def test_media_entries_need_a_file_name():
     r = valid_report()
     r["media"] = [{"kind": "image"}]
     assert any("media must be a list" in e for e in S.validate(r))
+
+
+def _valid_answer_gate():
+    return {
+        "schema": S.ANSWER_GATE_SCHEMA,
+        "mode": "mark",
+        "header": {
+            "sentences": 1,
+            "factual": 1,
+            "labels": {k: (1 if k == "SUPPORTED-BY-SPAN" else 0) for k in S.ANSWER_GATE_LABELS},
+            "first_failing_gate": {"G2": 0},
+            "entailment": "entailment not checked",
+            "notice": "notice",
+        },
+        "judges": {"judges": 0, "mode": "none", "note": "entailment not checked"},
+        "claims": [],
+        "unbacked_verdicts": [],
+    }
+
+
+def test_answer_gate_requires_sentences_factual_and_first_failing_gate_dict():
+    import pytest
+    import smbf_render as R
+
+    r = valid_report()
+    r["answer_gate"] = _valid_answer_gate()
+    assert S.validate(r) == []
+    assert "Answer gate" in R.render(r)
+
+    for bad_hdr in (
+        {"sentences": None},
+        {"factual": -1},
+        {"sentences": True},
+        {"first_failing_gate": ["G2"]},
+        {"first_failing_gate": {"G2": -1}},
+        {"first_failing_gate": {"G2": "1"}},
+    ):
+        r2 = valid_report()
+        r2["answer_gate"] = _valid_answer_gate()
+        r2["answer_gate"]["header"].update(bad_hdr)
+        assert S.validate(r2)
+        with pytest.raises(ValueError):
+            R.render(r2)
+
+    r3 = valid_report()
+    r3["answer_gate"] = _valid_answer_gate()
+    del r3["answer_gate"]["header"]["sentences"]
+    assert any("sentences" in e for e in S.validate(r3))
+    with pytest.raises(ValueError):
+        R.render(r3)

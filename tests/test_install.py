@@ -225,3 +225,26 @@ def test_install_ps1_replaces_an_existing_install_and_refuses_to_delete_its_sour
     r = _ps_install(home_with_canary, clean_env, "-Dir", str(app), source=app)
     assert r.returncode != 0 and _squash("would be deleted") in _squash(r.stderr + r.stdout)
     assert (app / "skills" / "social-media-bullshit-firewall" / "SKILL.md").is_file()
+
+
+@windows_only
+def test_install_ps1_refuses_a_parent_junction_and_removes_nothing(tmp_path, clean_env, home_with_canary):
+    import os
+    outside = tmp_path / "outside_target"
+    app = outside / "app"
+    (app / "skills" / "social-media-bullshit-firewall").mkdir(parents=True)
+    (app / "skills" / "social-media-bullshit-firewall" / "SKILL.md").write_text("fake", encoding="utf-8")
+    (app / "canary.txt").write_text("irreplaceable", encoding="utf-8")
+    link = home_with_canary / "link"
+    mk = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True, text=True)
+    assert mk.returncode == 0, mk.stderr
+    try:
+        r = _ps_install(home_with_canary, clean_env, "-Dir", str(link / "app"))
+        assert r.returncode != 0 and _squash("link") in _squash(r.stderr + r.stdout), (r.stdout, r.stderr)
+        assert (app / "canary.txt").read_text(encoding="utf-8") == "irreplaceable"
+        r2 = _ps_install(home_with_canary, clean_env, "-Dir", str(link))
+        assert r2.returncode != 0 and _squash("link") in _squash(r2.stderr + r2.stdout), (r2.stdout, r2.stderr)
+        assert (app / "canary.txt").read_text(encoding="utf-8") == "irreplaceable"
+    finally:
+        if link.exists():
+            os.rmdir(link)

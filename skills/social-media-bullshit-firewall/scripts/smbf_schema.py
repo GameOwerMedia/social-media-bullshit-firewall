@@ -136,6 +136,10 @@ ANSWER_GATE_LABELS = ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE", "UNSUPPORTED", "NON-
 ANSWER_GATE_JUDGES = ("none", "single-judge", "single-family", "cross-examination")
 
 
+def _is_nonneg_int(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool) and x >= 0
+
+
 def _check_answer_gate(ag) -> list:
     """The answer-gate block must say what was checked and must never pretend to be a cross-examination."""
     if not isinstance(ag, dict) or ag.get("schema") != ANSWER_GATE_SCHEMA:
@@ -144,11 +148,19 @@ def _check_answer_gate(ag) -> list:
     if ag.get("mode") not in ("mark", "remove"):
         errs.append("answer_gate.mode must be mark or remove")
     h = ag.get("header")
-    if not isinstance(h, dict) or not isinstance(h.get("labels"), dict) or any(
-            not isinstance(h["labels"].get(k), int) or isinstance(h["labels"].get(k), bool) for k in ANSWER_GATE_LABELS):
-        errs.append("answer_gate.header.labels needs a count for each label: " + ", ".join(ANSWER_GATE_LABELS))
-    elif not str(h.get("entailment") or "").strip():
-        errs.append("answer_gate.header.entailment is required: say whether entailment was checked")
+    if not isinstance(h, dict):
+        errs.append("answer_gate.header must be an object")
+    else:
+        if not isinstance(h.get("labels"), dict) or any(not _is_nonneg_int(h["labels"].get(k)) for k in ANSWER_GATE_LABELS):
+            errs.append("answer_gate.header.labels needs a count for each label: " + ", ".join(ANSWER_GATE_LABELS))
+        if not str(h.get("entailment") or "").strip():
+            errs.append("answer_gate.header.entailment is required: say whether entailment was checked")
+        for k in ("sentences", "factual"):
+            if not _is_nonneg_int(h.get(k)):
+                errs.append(f"answer_gate.header.{k} must be a non-negative integer")
+        ffg = h.get("first_failing_gate")
+        if not isinstance(ffg, dict) or any(not _is_nonneg_int(v) for v in ffg.values()):
+            errs.append("answer_gate.header.first_failing_gate must be an object of non-negative integers")
     j = ag.get("judges")
     if not isinstance(j, dict) or j.get("mode") not in ANSWER_GATE_JUDGES:
         errs.append("answer_gate.judges.mode must be one of " + ", ".join(ANSWER_GATE_JUDGES))
