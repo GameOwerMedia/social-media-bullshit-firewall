@@ -1081,8 +1081,9 @@ class Engine:
                 "modified": meta["modified"], "injection_passages": len(injections), "hidden_dropped": ex["hidden_dropped"],
                 "origin": origin}
 
-    def fetch_results(self, qid: str, limit: int = 5, subq: str | None = None) -> list[dict]:
-        """Fetch the first `limit` not-yet-fetched, not-flagged results of query qid (budgets permitting)."""
+    def fetch_results(self, qid: str, limit: int = 5, subq: str | None = None, kind: str = "") -> list[dict]:
+        """Fetch the first `limit` not-yet-fetched, not-flagged results of query qid (budgets permitting).
+        `kind` (primary or secondary) is stored on every page fetched this way, as it is for a direct URL."""
         out = []
         for r in self.store.get_results(qid):
             if len(out) >= limit:
@@ -1090,7 +1091,7 @@ class Engine:
             if r.get("flagged"):
                 continue
             try:
-                res = self.fetch(r["url"], subq=subq)
+                res = self.fetch(r["url"], subq=subq, kind=kind)
             except BudgetExceeded as exc:
                 out.append({"stopped": str(exc)})
                 break
@@ -1490,7 +1491,7 @@ def _dispatch(a, http_get, search, clock) -> int:
                 out.append({"stopped": str(exc), "url": u})
                 break
         if a.query:
-            out += eng.fetch_results(a.query, a.limit, a.subq)
+            out += eng.fetch_results(a.query, a.limit, a.subq, a.kind)
         if not a.url and not a.query:
             raise ResearchError("give --url or --query")
         _emit({"fetched": out})

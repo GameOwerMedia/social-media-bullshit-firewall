@@ -665,6 +665,21 @@ class FetchTests(unittest.TestCase):
             out = eng.fetch_results(q["query"], limit=5)
             self.assertEqual([o["source"] for o in out], ["S1", "S2"])
 
+    def test_results_fetch_keeps_the_kind_it_was_given(self):
+        tmp, st, eng, _ = mini_run({})
+        with tmp:
+            eng.http_get = lambda u: ({"status": 404, "headers": {}, "url": u, "body": b""} if u.endswith("/robots.txt") else
+                                      {"status": 200, "headers": {"content-type": "text/html"}, "url": u,
+                                       "body": f"<p>{LOREM * 3} {u}</p>".encode()})
+            q = eng.run_query("topic words", results=[
+                {"url": "https://a.example/1", "title": "t", "snippet": "fine"},
+                {"url": "https://c.example/3", "title": "t", "snippet": "fine"}])
+            tagged = eng.fetch_results(q["query"], limit=5, kind="primary")
+            self.assertEqual([st.source_meta(o["source"])["kind"] for o in tagged], ["primary", "primary"])
+            q2 = eng.run_query("other words", results=[{"url": "https://d.example/4", "title": "t", "snippet": "fine"}])
+            plain = eng.fetch_results(q2["query"], limit=5)
+            self.assertEqual([st.source_meta(o["source"])["kind"] for o in plain], [""])
+
 
 class EvidenceTests(unittest.TestCase):
     def ev(self, **kw):

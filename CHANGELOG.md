@@ -76,6 +76,8 @@ Fixed
   --ignore-robots` skip the check for one call; they exist on the command line only, not over MCP. The post reader of `check`
   opens the one pasted address like a browser and does not read robots.txt, by decision.
 - `handle check` refuses a repeated `--name` (and a repeated `--purpose`) before any request instead of checking the last one.
+- `research fetch --query ... --kind primary` now stores the kind on every page fetched from the query results; before, only
+  `--url` fetches kept it, so `research gaps` could not count those pages as primary.
 - The two MCP tools that take a local file path, `analyze_media` and `teardown_video` (and its `compare_with`), validate it first:
   one regular, readable file under a size cap, no symbolic link or junction, a plain error instead of a traceback; SECURITY.md
   says exactly which tools take a path.
