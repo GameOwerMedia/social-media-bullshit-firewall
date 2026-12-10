@@ -25,11 +25,10 @@ from __future__ import annotations
 
 import html as _html
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 
 import smbf_net
+import smbf_netfetch
 from smbf_claims import injection_hints
 from smbf_net import host_is_public  # noqa: F401  (re-exported: the one guard lives in smbf_net)
 from smbf_schema import is_http_url
@@ -46,28 +45,17 @@ BLOCK_RX = re.compile(
     r"zaloguj si\u0119,? (?:aby|by)|musisz si\u0119 zalogowa\u0107|tylko dla subskrybent\u00f3w)", re.I)
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def _default_opener(url, method="GET", max_bytes=MAX_BYTES):
-    req = urllib.request.Request(url, method=method, headers={
-        "User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5"})
-    opener = smbf_net.pinned_opener(_NoRedirect)
+def _default_opener(url, method="GET", max_bytes=MAX_BYTES, headers=None):
+    """One request, no redirect followed: the one fetcher of the repository (smbf_netfetch, on the smbf_net guard). `follow`
+    walks the redirect chain itself and checks every hop."""
+    get = smbf_netfetch.make_fetcher(timeout=20, max_bytes=max_bytes, follow_redirects=False)
     try:
-        with opener.open(req, timeout=20) as r:
-            return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(max_bytes)
-    except urllib.error.HTTPError as e:
-        try:
-            body = e.read(max_bytes) if e.fp else b""
-        finally:
-            e.close()
-        return e.code, {k.lower(): v for k, v in (e.headers or {}).items()}, body
-    except urllib.error.URLError as e:
-        if isinstance(e.reason, PermissionError):  # the connect-time check refused the address
-            raise PermissionError(str(e.reason)) from None
-        raise
+        r = get(url, method, headers or {"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.5"})
+    except smbf_netfetch.Refused as e:  # the address guard or a URL rule said no
+        raise PermissionError(str(e)) from None
+    except smbf_netfetch.FetchError as e:
+        raise OSError(str(e)) from None
+    return r.status, dict(r.headers), r.body
 
 
 def follow(url, opener=None, host_check=None, method="GET", max_redirects=MAX_REDIRECTS):

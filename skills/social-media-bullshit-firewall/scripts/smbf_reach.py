@@ -1610,15 +1610,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _load_reference_fetcher():
-    import importlib.util
-    path = Path(__file__).with_name("smbf_netfetch.py")
-    spec = importlib.util.spec_from_file_location("smbf_netfetch", path)
-    if spec is None or spec.loader is None or not path.is_file():
-        raise RuntimeError("the reference fetcher smbf_netfetch.py is missing; inject an http_get instead")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault("smbf_netfetch", mod)
-    spec.loader.exec_module(mod)
-    return mod.make_fetcher(timeout=25, max_bytes=MAX_BODY)
+    """The one fetcher of the repository (smbf_netfetch, on the smbf_net guard). This file's own folder is put on the module
+    path first, so it also works under python -I, and a module of the same name in the current directory is never loaded."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import smbf_netfetch
+    return smbf_netfetch.make_fetcher(timeout=25, max_bytes=MAX_BODY)
 
 
 def main(argv=None, *, http_get=None, env=None, stdout=None, stderr=None, now=None, clock=time.monotonic,

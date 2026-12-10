@@ -1,31 +1,31 @@
-"""smbf_netfetch - a small reference fetcher for smbf_namecheck and smbf_reach (stdlib only).
+"""smbf_netfetch - the one fetcher for the research engine, the readers, the name check and the page fetch of `check`.
 
-The two modules never open a socket themselves: they call an injected
-``http_get(url, method="GET", headers=None) -> response``. Each repo passes its own
-SSRF-guarded fetcher. This file is the reference implementation of that contract, used by the
-command lines when the caller injects nothing, and by the hand-run rule checks. A repo that already
-has a guarded fetcher should keep using its own and ignore this file.
+The address rules live in ONE place, smbf_net (which addresses are public, resolve once, connect to the address that was
+checked). This module adds what a fetch needs on top of it and nothing that decides about addresses: the URL rules, the
+redirect loop, the size and time caps, and the response shape the other modules expect.
 
 The contract of a fetcher
     http_get(url, method="GET", headers=None) -> object with
         .status     int, final HTTP status
-        .headers    mapping of response headers (names case-insensitive)
+        .headers    mapping of response headers (names lower-case)
         .body       bytes (at most the fetcher's own cap)
         .url        final URL after redirects
         .truncated  bool, True when the body was cut at the cap
-    It raises FetchError (or a subclass) on a transport failure and Refused when its address guard
-    refuses a destination (a private address, a refused redirect hop). Refused is final.
+    It raises FetchError (or a subclass) on a transport failure and Refused when the address guard refuses a destination
+    (a private address, a refused redirect hop). Refused is final: nothing reads it as "no answer".
 
-What this reference fetcher guarantees
-  * http and https only, ports 80 and 443 only, no credentials in the URL;
-  * every resolved address must be globally routable (loopback, private, link-local, carrier-grade
-    NAT 100.64/10, multicast, reserved, and IPv4 embedded in IPv4-mapped, NAT64 and 6to4 IPv6 are
-    judged by the embedded IPv4); the socket connects to the address that was checked, so DNS cannot
-    change between check and connect; every redirect hop goes through the same check;
-  * proxy environment variables are ignored, no cookie jar, caller-supplied Cookie, Authorization and
-    Proxy-Authorization headers are dropped;
-  * response size is capped (compressed and decompressed), redirects are capped, timeouts apply;
-  * only GET and HEAD.
+What the fetcher guarantees
+  * http and https only, ports 80 and 443 only, no credentials in the URL, no local host names (.local, .internal, .lan);
+  * every resolved address must be public (smbf_net.ip_is_public); the socket connects to an address that was checked, so
+    DNS cannot change between the check and the connect; every redirect hop goes through the same check;
+  * proxy environment variables are ignored, no cookie jar, caller-supplied Cookie, Authorization and Proxy-Authorization
+    headers are dropped, only GET and HEAD are sent;
+  * the body is capped (compressed and decompressed), redirects are capped, every socket operation has a timeout, and one
+    overall deadline ends a body that is sent one byte at a time.
+
+`user_instance_get` is the one deliberate exception: a GET to a URL that the user put into their own environment (a
+self-hosted search instance, which may sit on localhost). It is never used for a URL that came from a page, a search result
+or a model.
 """
 from __future__ import annotations
 
@@ -34,22 +34,26 @@ import ipaddress
 import socket
 import ssl
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import zlib
 from dataclasses import dataclass, field
 
-__all__ = ["FetchError", "Refused", "Response", "make_fetcher", "address_problem", "url_problem"]
+import smbf_net
+
+__all__ = ["FetchError", "Refused", "Response", "make_fetcher", "address_problem", "url_problem", "user_instance_get"]
 
 DEFAULT_TIMEOUT = 20.0
 DEFAULT_MAX_BYTES = 2_000_000
 DEFAULT_MAX_REDIRECTS = 5
+DEFAULT_DEADLINE = 60.0
 ALLOWED_PORTS = (80, 443)
 ALLOWED_METHODS = ("GET", "HEAD")
 DROPPED_HEADERS = ("cookie", "authorization", "proxy-authorization", "host", "content-length")
+CHUNK = 65536
 
-_CGNAT = ipaddress.ip_network("100.64.0.0/10")
-_NAT64 = ipaddress.ip_network("64:ff9b::/96")
-_6TO4 = ipaddress.ip_network("2002::/16")
+_CGNAT_TOP_10_BITS = 0b0110010001           # 100.64.0.0/10, the shared address space: only used to word the refusal
 
 
 class FetchError(Exception):
@@ -78,26 +82,19 @@ class Response:
 
 
 def address_problem(addr: str) -> str | None:
-    """Why an address must not be contacted, or None when it is globally routable."""
+    """Why an address must not be contacted, or None when smbf_net calls it public."""
     try:
-        ip = ipaddress.ip_address(addr)
+        ip = ipaddress.ip_address(str(addr).split("%")[0])
     except ValueError:
-        return f"not an IP address: {addr[:60]!r}"
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None:
-            return address_problem(str(ip.ipv4_mapped))
-        if ip in _NAT64:
-            return address_problem(str(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)))
-        if ip in _6TO4:
-            return address_problem(str(ipaddress.IPv4Address((int(ip) >> 80) & 0xFFFFFFFF)))
-    elif ip in _CGNAT:
+        return f"not an IP address: {str(addr)[:60]!r}"
+    if smbf_net.ip_is_public(ip):
+        return None
+    if ip.version == 4 and int(ip) >> 22 == _CGNAT_TOP_10_BITS:
         return f"carrier-grade NAT address {ip}"
-    if not ip.is_global or ip.is_multicast or ip.is_unspecified:
-        return f"non-public address {ip}"
-    return None
+    return f"non-public address {ip}"
 
 
-def url_problem(url: str) -> str | None:
+def url_problem(url) -> str | None:
     """String-level checks only (no DNS)."""
     if not isinstance(url, str) or not url or len(url) > 2048:
         return "empty or over-long URL"
@@ -116,37 +113,35 @@ def url_problem(url: str) -> str | None:
         return "credentials in the URL are not allowed"
     if port is not None and port not in ALLOWED_PORTS:
         return f"port {port} is not allowed"
+    if smbf_net.is_local_name(p.hostname):
+        return f"host {p.hostname} is local"
     return None
 
 
 def _resolve(host: str, port: int) -> list[str]:
     try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        return smbf_net.resolve(host, port)
     except socket.gaierror as exc:
         raise FetchError(f"DNS failure for {host}: {exc}", "DNS") from None
     except UnicodeError:
         raise FetchError("host name cannot be encoded", "DNS") from None
-    out: list[str] = []
-    for info in infos:
-        addr = info[4][0]
-        if addr not in out:
-            out.append(addr)
-    return out
+    except OSError as exc:
+        raise FetchError(f"DNS failure for {host}: {type(exc).__name__}", "DNS") from None
 
 
 def _open(scheme: str, host: str, ip: str, port: int, timeout: float):
-    """One connection to an already-checked address. SNI and Host stay the original host name."""
+    """One connection to an already-checked address (smbf_net checks it again at connect time). SNI and Host stay the host name."""
     if scheme == "https":
         conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl.create_default_context())
 
         def connect(conn=conn):
-            sock = socket.create_connection((ip, port), conn.timeout)
+            sock = smbf_net.connect_public(ip, port, conn.timeout)
             conn.sock = conn._context.wrap_socket(sock, server_hostname=host)
     else:
         conn = http.client.HTTPConnection(host, port, timeout=timeout)
 
         def connect(conn=conn):
-            conn.sock = socket.create_connection((ip, port), conn.timeout)
+            conn.sock = smbf_net.connect_public(ip, port, conn.timeout)
     conn.connect = connect
     return conn
 
@@ -166,9 +161,25 @@ def _decode_body(raw: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool
     raise FetchError(f"unsupported content-encoding {enc!r}", "BAD_RESPONSE")
 
 
+def _read_body(resp, max_bytes: int, deadline_at: float, clock, host: str) -> bytes:
+    """Read at most max_bytes + 1 bytes in chunks, and give up when the overall deadline passes (a slow trickle)."""
+    chunks, total = [], 0
+    while total <= max_bytes:
+        if clock() > deadline_at:
+            raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT")
+        chunk = resp.read(min(CHUNK, max_bytes + 1 - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
 def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES,
-                 max_redirects: int = DEFAULT_MAX_REDIRECTS, resolver=None, opener=None):
-    """Build an ``http_get`` function. ``resolver`` and ``opener`` exist for tests."""
+                 max_redirects: int = DEFAULT_MAX_REDIRECTS, follow_redirects: bool = True,
+                 deadline: float = DEFAULT_DEADLINE, clock=time.monotonic, resolver=None, opener=None):
+    """Build an ``http_get`` function. ``resolver`` and ``opener`` exist for tests. With ``follow_redirects=False`` a 3xx
+    answer is returned as it is (the caller walks the chain and checks every hop itself)."""
     resolve = resolver or _resolve
     open_conn = opener or _open
 
@@ -179,6 +190,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
         hdrs = {k: str(v) for k, v in (headers or {}).items() if k.lower() not in DROPPED_HEADERS}
         hdrs.setdefault("Accept-Encoding", "gzip")
         hdrs.setdefault("Connection", "close")
+        deadline_at = clock() + deadline
         current, chain = url, []
         for _hop in range(max_redirects + 1):
             why = url_problem(current)
@@ -197,9 +209,9 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                 bad = address_problem(a)
                 if bad:
                     raise Refused(f"{host}: {bad}")
-            path = p.path or "/"
+            path = urllib.parse.quote(p.path or "/", safe="/%:@!$&'()*+,;=-._~")     # a non-ASCII path (a Polish article title) must not crash the request line
             if p.query:
-                path += "?" + p.query
+                path += "?" + urllib.parse.quote(p.query, safe="%:@!$&'()*+,;=-._~/?")
             conn, last_err = None, None
             for a in addrs:
                 try:
@@ -207,6 +219,8 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                     conn.request(method, path, headers=hdrs)
                     resp = conn.getresponse()
                     break
+                except PermissionError as exc:    # the connect-time check of smbf_net refused the address
+                    last_err = Refused(f"{host}: {exc}")
                 except socket.timeout:
                     last_err = FetchError(f"timeout contacting {host}", "TIMEOUT")
                 except ssl.SSLError as exc:
@@ -227,11 +241,11 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                 for k, v in resp.getheaders():
                     k = k.lower()
                     rh[k] = f"{rh[k]}, {v}" if k in rh else v
-                if status in (301, 302, 303, 307, 308) and rh.get("location"):
+                if follow_redirects and status in (301, 302, 303, 307, 308) and rh.get("location"):
                     chain.append(current)
                     current = urllib.parse.urljoin(current, rh["location"])
                     continue
-                raw = b"" if method == "HEAD" else resp.read(max_bytes + 1)
+                raw = b"" if method == "HEAD" else _read_body(resp, max_bytes, deadline_at, clock, host)
             except socket.timeout:
                 raise FetchError(f"timeout reading {host}", "TIMEOUT") from None
             except (OSError, http.client.HTTPException) as exc:
@@ -246,3 +260,34 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
         raise FetchError("too many redirects", "TOO_MANY_REDIRECTS")
 
     return http_get
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def user_instance_get(url: str, headers: dict | None = None, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES) -> Response:
+    """One GET to an address the USER configured (a self-hosted search instance, possibly on localhost or the home network).
+    Not address-checked on purpose, because the user's own machine and network are the point; so it is for no other use:
+    the URL must come from the user's environment, never from a page, a result or a model. http and https only, no
+    credentials in the URL, no proxy, no redirects, capped body."""
+    p = urllib.parse.urlsplit(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise Refused("the instance URL must be an http or https address")
+    if p.username is not None or p.password is not None:
+        raise Refused("credentials in the instance URL are not allowed")
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+    req = urllib.request.Request(url, headers={**(headers or {}), "Accept-Encoding": "identity"})
+    try:
+        with op.open(req, timeout=timeout) as r:
+            raw = r.read(max_bytes + 1)
+            return Response(r.status, {k.lower(): v for k, v in r.headers.items()}, raw[:max_bytes], url, len(raw) > max_bytes)
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read(2000)
+        finally:
+            exc.close()
+        return Response(exc.code, {k.lower(): v for k, v in (exc.headers or {}).items()}, body, url)
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise FetchError(f"{type(exc).__name__}: {str(exc)[:120]}") from None

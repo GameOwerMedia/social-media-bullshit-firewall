@@ -9,14 +9,14 @@ All network access goes through two callables the host repo injects:
 
   http_get(url) -> response     one public GET. The response has .status (int), .headers (dict),
                                 .body (bytes) and .url (final URL); a dict with those keys also works.
-                                The host passes its own SSRF-guarded fetcher. Raise any exception to refuse.
+                                SMBF passes smbf_netfetch's fetcher. Raise any exception to refuse.
   search(query) -> [{"url","title","snippet"}, ...]
 
 Search adapters shipped here: SearxngSearch (self-hosted SearXNG, JSON format, base URL from the
 environment variable named in ENV_SEARXNG) and AgentSuppliedSearch (the host agent runs its own web
 search and hands over the result list; this is the default path). No search-engine result page is ever
-scraped. A reference guarded fetcher (guarded_get) is included for stand-alone use and for tests; a repo
-may replace it with its own.
+scraped. The default fetcher (guarded_get) is the one repository fetcher, smbf_netfetch on the smbf_net guard; a
+caller may inject another through main(http_get=...).
 
 Fetched text is untrusted data. It is never executed or obeyed. The host sees it only inside delimited data
 blocks that carry the source id (data_block), instruction-like passages are flagged and cannot be cited,
@@ -30,19 +30,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
-import http.client
 import ipaddress
 import json
 import random
 import re
-import socket
-import ssl
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
-import zlib
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -55,7 +49,10 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:          # lets "python -I smbf_gate.py" find its sibling modules
     sys.path.insert(0, _HERE)
 
+import smbf_net
+import smbf_netfetch
 import smbf_store
+from smbf_netfetch import FetchError, Refused as FetchRefused  # one fetcher, one set of error types
 from smbf_store import MAX_RAW_BYTES, MAX_SPAN_CHARS, MAX_TEXT_CHARS, RunStore, StoreError
 
 ENV_SEARXNG = "SMBF_SEARXNG_URL"
@@ -69,7 +66,6 @@ SYNDICATED_JACCARD = 0.25
 EXCERPT_CONTAINMENT = 0.8
 MAX_LINKS = 200
 MAX_RESULTS = 50
-ALLOWED_PORTS = {80, 443, 8080, 8443}      # a result URL on any other port is refused (no probing of local services)
 
 
 class ResearchError(Exception):
@@ -84,14 +80,6 @@ class EvidenceRejected(ResearchError):
     """An evidence item that must not be stored (span not found, injected passage, bad ids)."""
 
 
-class FetchError(Exception):
-    """Network-level failure of the reference fetcher."""
-
-
-class FetchRefused(FetchError):
-    """The reference fetcher refused the address on policy grounds."""
-
-
 # --------------------------------------------------------------------------- URLs
 
 _TRACKING = re.compile(r"^(utm_|fbclid$|gclid$|dclid$|yclid$|msclkid$|igsh$|igshid$|si$|ref$|ref_src$|ref_url$|mc_|_hs|"
@@ -103,27 +91,19 @@ _PLATFORMS = {"github.com", "x.com", "twitter.com", "instagram.com", "medium.com
 
 
 def url_problem(url) -> str | None:
-    """Reason a URL must not be fetched, or None. Pure string checks, no DNS."""
+    """Reason a URL must not be fetched, or None. Pure string checks, no DNS. The scheme, port, credential and local-name
+    rules are the one fetcher's (smbf_netfetch); a result URL also needs a host name with a dot or a public address."""
     if not isinstance(url, str) or not url.strip() or len(url) > 2048:
         return "empty or longer than 2048 characters"
-    try:
-        p = urllib.parse.urlsplit(url.strip())
-        host = (p.hostname or "").lower()
-        port = p.port
-    except ValueError:
-        return "malformed URL"
-    if p.scheme not in ("http", "https"):
-        return f"scheme {p.scheme!r} refused (http and https only)"
-    if p.username or p.password:
-        return "credentials in the URL refused"
-    if not host:
-        return "no host"
-    if port is not None and port not in ALLOWED_PORTS:
-        return f"port {port} refused"
+    url = url.strip()
+    why = smbf_netfetch.url_problem(url)
+    if why:
+        return why
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        if "." not in host or host == "localhost" or host.endswith((".local", ".internal", ".localhost", ".lan", ".home")):
+        if "." not in host or host.endswith(".home"):
             return f"non-public host {host!r}"
     else:
         if _blocked_ip(ip):
@@ -131,22 +111,9 @@ def url_problem(url) -> str | None:
     return None
 
 
-_BLOCKED_NETS = [ipaddress.ip_network(n) for n in (
-    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24",
-    "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
-    "224.0.0.0/4", "240.0.0.0/4", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "2001:db8::/32",
-    "64:ff9b::/96", "100::/64")]
-
-
 def _blocked_ip(ip) -> bool:
-    """True for any address that is not a plain public unicast address (CGNAT included)."""
-    if isinstance(ip, ipaddress.IPv6Address):
-        for inner in (ip.ipv4_mapped, ip.sixtofour, (ip.teredo or (None, None))[1]):
-            if inner is not None and _blocked_ip(inner):
-                return True
-        if ip.ipv4_mapped is not None:
-            return False
-    return (not ip.is_global) or any(ip in n for n in _BLOCKED_NETS if n.version == ip.version)
+    """True for any address that is not public. The rule is smbf_net's; there is no second copy."""
+    return not smbf_net.ip_is_public(ip)
 
 
 def canonical_url(url: str) -> str:
@@ -194,96 +161,15 @@ class HttpResponse:
     truncated: bool = False
 
 
-class _Pinned:
-    """Resolve, check every address, then connect to the checked address itself (no second lookup)."""
-
-    def _pinned_socket(self):
-        infos = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
-        if not infos:
-            raise FetchError("DNS returned nothing")
-        for info in infos:
-            ip = ipaddress.ip_address(info[4][0].split("%")[0])
-            if _blocked_ip(ip):
-                raise FetchRefused(f"{self.host} resolves to non-public address {ip}")
-        fam, typ, proto, _, sa = infos[0]
-        sock = socket.socket(fam, typ, proto)
-        sock.settimeout(self.timeout)
-        sock.connect(sa)
-        return sock
-
-
-class _PinnedHTTP(_Pinned, http.client.HTTPConnection):
-    def connect(self):
-        self.sock = self._pinned_socket()
-
-
-class _PinnedHTTPS(_Pinned, http.client.HTTPSConnection):
-    def connect(self):
-        sock = self._pinned_socket()
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
-
-
-def _gunzip(body: bytes, encoding: str, cap: int) -> tuple[bytes, bool]:
-    enc = encoding.lower().strip()
-    if enc not in ("gzip", "x-gzip", "deflate"):
-        return body, False
-    wbits = 16 + zlib.MAX_WBITS if "gzip" in enc else zlib.MAX_WBITS
-    d = zlib.decompressobj(wbits)
-    try:
-        out = d.decompress(body, cap + 1)
-    except zlib.error:
-        return body, False
-    return out[:cap], len(out) > cap
-
-
 def guarded_get(url: str, timeout: float = 20, max_bytes: int = MAX_RAW_BYTES, max_redirects: int = 5,
                 deadline: float = 60) -> HttpResponse:
-    """Reference fetcher: public http(s) only, every address checked and pinned, every redirect re-checked,
-    no cookies, no proxy, no credentials, body and gzip expansion capped, overall deadline."""
-    t_end = time.monotonic() + deadline
-    current = url.strip()
-    for _hop in range(max_redirects + 1):
-        why = url_problem(current)
-        if why:
-            raise FetchRefused(why)
-        p = urllib.parse.urlsplit(current)
-        cls = _PinnedHTTPS if p.scheme == "https" else _PinnedHTTP
-        kw = {"context": ssl.create_default_context()} if p.scheme == "https" else {}
-        conn = cls(p.hostname, p.port, timeout=timeout, **kw)
-        try:
-            target = urllib.parse.quote(p.path or "/", safe="/%:@!$&'()*+,;=-._~")
-            if p.query:
-                target += "?" + urllib.parse.quote(p.query, safe="%:@!$&'()*+,;=-._~/?")
-            conn.request("GET", target, headers={
-                "Host": p.netloc.split("@")[-1], "User-Agent": UA, "Accept-Encoding": "gzip",
-                "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.2",
-                "Accept-Language": "en;q=0.8,pl;q=0.8,*;q=0.4"})
-            r = conn.getresponse()
-            headers = {k.lower(): v for k, v in r.getheaders()}
-            if r.status in (301, 302, 303, 307, 308) and headers.get("location"):
-                current = urllib.parse.urljoin(current, headers["location"])
-                r.read(0)
-                continue
-            chunks, total = [], 0
-            while total <= max_bytes:
-                if time.monotonic() > t_end:
-                    raise FetchError("overall deadline reached")
-                chunk = r.read(65536)
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
-            raw = b"".join(chunks)
-            trunc = len(raw) > max_bytes
-            body, trunc2 = _gunzip(raw[:max_bytes], headers.get("content-encoding", ""), max_bytes)
-            return HttpResponse(r.status, headers, body, current, trunc or trunc2)
-        except FetchError:
-            raise
-        except (OSError, http.client.HTTPException, ssl.SSLError, ValueError) as exc:
-            raise FetchError(f"{type(exc).__name__}: {str(exc)[:120]}") from None
-        finally:
-            conn.close()
-    raise FetchError("too many redirects")
+    """The research engine's default fetcher: the one repository fetcher (smbf_netfetch on the smbf_net guard) with this
+    engine's headers. Public http(s) only, every address checked and pinned, every redirect re-checked, no cookies, no
+    proxy, no credentials, body and gzip expansion capped, overall deadline."""
+    get = smbf_netfetch.make_fetcher(timeout=timeout, max_bytes=max_bytes, max_redirects=max_redirects, deadline=deadline)
+    r = get(url.strip(), "GET", {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.2",
+                                 "Accept-Language": "en;q=0.8,pl;q=0.8,*;q=0.4"})
+    return HttpResponse(r.status, dict(r.headers), r.body, r.url, r.truncated)
 
 
 def _coerce_response(resp, url: str) -> HttpResponse:
@@ -334,18 +220,10 @@ def normalise_results(raw, max_results: int = MAX_RESULTS) -> list[dict]:
 
 
 def _plain_get(url: str, timeout: float = 20, max_bytes: int = 2_000_000) -> HttpResponse:
-    """Plain GET for the user's OWN search instance (the URL comes from their environment, not from a page)."""
-    p = urllib.parse.urlsplit(url)
-    if p.scheme not in ("http", "https"):
-        raise FetchRefused("search instance URL must be http or https")
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return HttpResponse(r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(max_bytes), url)
-    except urllib.error.HTTPError as exc:
-        return HttpResponse(exc.code, {k.lower(): v for k, v in exc.headers.items()}, exc.read(2000), url)
-    except (OSError, ValueError) as exc:
-        raise FetchError(f"{type(exc).__name__}: {str(exc)[:120]}") from None
+    """GET for the user's OWN search instance (the URL comes from their environment, not from a page): see
+    smbf_netfetch.user_instance_get."""
+    r = smbf_netfetch.user_instance_get(url, {"User-Agent": UA, "Accept": "application/json"}, timeout, max_bytes)
+    return HttpResponse(r.status, dict(r.headers), r.body, r.url, r.truncated)
 
 
 class SearxngSearch:

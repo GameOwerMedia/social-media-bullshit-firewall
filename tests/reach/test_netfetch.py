@@ -41,13 +41,15 @@ def test_url_problem(url, bad):
 
 class FakeResponse:
     def __init__(self, status, headers, body):
-        self.status, self._h, self._b = status, headers, body
+        self.status, self._h, self._b, self._pos = status, headers, body, 0
 
     def getheaders(self):
         return list(self._h)
 
     def read(self, n=-1):
-        return self._b if n < 0 else self._b[:n]
+        end = len(self._b) if n is None or n < 0 else min(len(self._b), self._pos + n)
+        chunk, self._pos = self._b[self._pos:end], end
+        return chunk
 
 
 class FakeConn:

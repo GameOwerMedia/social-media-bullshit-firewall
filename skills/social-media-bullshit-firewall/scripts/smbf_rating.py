@@ -201,19 +201,9 @@ def normalize(data: dict) -> dict:
 
 def _get_json(url, opener=None, host_check=None):
     import smbf_ingest as I
-    if opener is None:
+    if opener is None:  # the one fetcher of the repository: public addresses only, pinned connection, no proxy, no redirect followed
         def opener(u, method="GET"):
-            import urllib.error
-            import urllib.request
-            req = urllib.request.Request(u, method=method, headers={"User-Agent": UA, "Accept": "application/json"})
-            try:
-                with urllib.request.build_opener(I._NoRedirect).open(req, timeout=20) as r:
-                    return r.status, dict(r.headers.items()), r.read(I.MAX_BYTES)
-            except urllib.error.HTTPError as e:
-                try:
-                    return e.code, dict((e.headers or {}).items()), (e.read(200_000) if e.fp else b"")
-                finally:
-                    e.close()
+            return I._default_opener(u, method, I.MAX_BYTES, {"User-Agent": UA, "Accept": "application/json"})
     _chain, status, _h, body, _final = I.follow(url, opener=opener, host_check=host_check)
     if status != 200:
         raise PermissionError(f"HTTP {status}")

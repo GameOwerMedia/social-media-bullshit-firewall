@@ -6,6 +6,7 @@ companies in the fixtures are invented (reserved domains, made-up names).
 from __future__ import annotations
 
 import io
+import ipaddress
 import json
 import os
 import subprocess
@@ -22,6 +23,8 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(SCRIPTS))
 
 import smbf_gate  # noqa: E402
+import smbf_net  # noqa: E402
+import smbf_netfetch as nf  # noqa: E402
 import smbf_research as cr  # noqa: E402
 import smbf_store as cs  # noqa: E402
 from fixture_run import Fixture, fake_http_get, PLAN  # noqa: E402
@@ -351,15 +354,14 @@ class GuardedFetcherOnLoopback(unittest.TestCase):
         cls.port = cls.srv.server_address[1]
         cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
         cls.thread.start()
-        cls._old_blocked, cls._old_ports = cr._blocked_ip, set(cr.ALLOWED_PORTS)
-        cr._blocked_ip = lambda ip: not ip.is_loopback and cls._old_blocked(ip)
-        cr.ALLOWED_PORTS.add(cls.port)
+        cls._old_public, cls._old_ports = smbf_net.ip_is_public, nf.ALLOWED_PORTS
+        smbf_net.ip_is_public = lambda ip: ipaddress.ip_address(str(ip)).is_loopback or cls._old_public(ip)
+        nf.ALLOWED_PORTS = tuple(cls._old_ports) + (cls.port,)
 
     @classmethod
     def tearDownClass(cls):
-        cr._blocked_ip = cls._old_blocked
-        cr.ALLOWED_PORTS.clear()
-        cr.ALLOWED_PORTS.update(cls._old_ports)
+        smbf_net.ip_is_public = cls._old_public
+        nf.ALLOWED_PORTS = cls._old_ports
         cls.srv.shutdown()
         cls.srv.server_close()
 

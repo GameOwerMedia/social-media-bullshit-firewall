@@ -76,6 +76,21 @@ def _answers(host, port, resolver=None):
     return out
 
 
+def is_local_name(host) -> bool:
+    """True for a host name that can only mean this machine or its own network (localhost, .local, .internal, .lan)."""
+    return _local_name((host or "").strip("[]").lower().rstrip("."))
+
+
+def resolve(host, port=None, resolver=None):
+    """The addresses a host name resolves to, as text, de-duplicated; an address literal is returned as it is.
+    Resolution goes through the RESOLVER hook when a test has set one. Raises OSError when the name does not resolve."""
+    host = (host or "").strip("[]").rstrip(".")
+    try:
+        return [str(ipaddress.ip_address(host.split("%")[0]))]
+    except ValueError:
+        return [str(ip) for ip in _answers(host, port, resolver)]
+
+
 def host_is_public(host, resolver=None):
     """(True, "") when every address of host is public, else (False, reason). Resolves a name once for the check."""
     host = (host or "").strip("[]").lower().rstrip(".") if host else ""
