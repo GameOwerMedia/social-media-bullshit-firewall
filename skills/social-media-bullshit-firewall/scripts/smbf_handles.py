@@ -1,7 +1,7 @@
-r"""smbf_handles - opt-in lookup of a PUBLIC handle through maigret on the owner's disk.
+r"""smbf_handles - opt-in lookup of a PUBLIC handle through a maigret you installed yourself.
 
-The adapter calls the audited, pinned maigret install (maigret 0.6.7, MIT; the wrapper path
-can be set with SMBF_MAIGRET). It never imports maigret and never installs anything.
+The adapter runs the maigret program found through SMBF_MAIGRET, SMBF_TOOLS_DIR or PATH (tested with maigret 0.6.7, MIT;
+you may point SMBF_MAIGRET at a wrapper script of your own). It never imports maigret and never installs anything.
 
 Rules (docs/ethics-and-limits.md):
   - opt-in only: --opt-in or SMBF_HANDLES=1, per run;
@@ -12,7 +12,8 @@ Rules (docs/ethics-and-limits.md):
   - no doxxing of private persons: the report keeps only the site name and the public profile URL,
     not the names, bios, links or other fields maigret extracts;
   - a same-named profile elsewhere is a lead, not proof that it is the same person.
-The maigret wrapper itself refuses --ai, --web, cookies, --db, --force-update, cloudflare bypass and neo4j.
+SMBF itself never passes --ai, --web, cookies, --db, --force-update, a cloudflare bypass or neo4j to maigret (build_command
+refuses them, with a real exception, not an assert); a wrapper of your own is optional and not shipped here.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import smbf_proc
 import smbf_tools as T
 
 HANDLE_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\-]{1,39}$")
@@ -67,7 +69,9 @@ def build_command(handle: str, outdir, sites=None, top_sites=100, maigret=None) 
             cmd += ["--site", s]
     else:
         cmd += ["--top-sites", str(top_sites)]
-    assert not (set(cmd) & REFUSED_ARGS)
+    bad = set(cmd) & REFUSED_ARGS
+    if bad:  # a real check: an assert vanishes under python -O
+        raise Refused(f"refused maigret option(s): {', '.join(sorted(bad))}")
     return cmd
 
 
@@ -93,10 +97,10 @@ def parse_results(outdir) -> list:
 
 
 def _run(cmd, timeout):
-    flags = 0
-    if sys.platform == "win32":
-        flags = 0x08000000 | 0x00004000  # CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, creationflags=flags)
+    code, out, err = smbf_proc.run(cmd, timeout)  # own process group, whole tree ended on timeout
+    if code == 124:
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return subprocess.CompletedProcess(cmd, code, out, err)
 
 
 def lookup(handle, *, opt_in=False, public_confirmed=False, sites=None, top_sites=100, runner=None,
@@ -112,10 +116,10 @@ def lookup(handle, *, opt_in=False, public_confirmed=False, sites=None, top_site
             raise Refused(f"invalid site name: {s[:40]}")
     top_sites = max(1, min(500, int(top_sites)))
     tool = maigret or maigret_path()
-    base = {"handle": h, "tool": "maigret (pinned install, see docs/osint-tools.md)", "opt_in": True, "public": True,
+    base = {"handle": h, "tool": "maigret (see docs/osint-tools.md)", "opt_in": True, "public": True,
             "note": "A profile with the same handle on another site is a lead, not proof it is the same person."}
     if runner is None and (not tool or not Path(tool).exists()):
-        return {**base, "status": "TOOL_MISSING", "sites_found": [], "detail": "maigret wrapper not found; set SMBF_MAIGRET"}
+        return {**base, "status": "TOOL_MISSING", "sites_found": [], "detail": "maigret not found; set SMBF_MAIGRET, SMBF_TOOLS_DIR or put it on PATH"}
     outdir = Path(workdir or tempfile.mkdtemp(prefix="smbf-maigret-"))
     outdir.mkdir(parents=True, exist_ok=True)
     cmd = build_command(h, outdir, sites, top_sites, tool)

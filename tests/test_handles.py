@@ -57,3 +57,12 @@ def test_lookup_keeps_only_site_and_url(fx, tmp_path):
 def test_tool_missing(tmp_path):
     res = H.lookup("fictional_handle", opt_in=True, public_confirmed=True, maigret=str(tmp_path / "nope.cmd"))
     assert res["status"] == "TOOL_MISSING"
+
+
+def test_refused_maigret_options_raise_a_real_error_not_an_assert(tmp_path):
+    """An assert vanishes under python -O; the refusal must not."""
+    import pytest
+    with pytest.raises(H.Refused):
+        H.build_command("fictional_handle", tmp_path, sites=["--ai"], maigret="maigret")
+    cmd = H.build_command("fictional_handle", tmp_path, sites=["GitHub"], maigret="maigret")
+    assert "--site" in cmd and "--ai" not in cmd
