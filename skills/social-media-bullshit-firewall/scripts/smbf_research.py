@@ -1313,6 +1313,51 @@ def _emit(obj) -> None:
     print(json.dumps(obj, ensure_ascii=False, indent=1))
 
 
+def report_skeleton(st: RunStore, post_url: str = "", clock=time.time) -> dict:
+    """A report skeleton from a run: one FACT claim per sub-question with the evidence items of the store filled in (the
+    stored source's URL, its kind as PRIMARY or SECONDARY, the cluster as the origin, the cited ids and the quoted spans), and
+    everything that is a judgement left EMPTY: the verdict, the confidence, the rationale and the stance of each source. The
+    result fails smbf validate until those are filled, which is the point."""
+    meta = st.meta()
+    question = str(meta.get("question") or "")
+    try:
+        subs = list((st.plan() or {}).get("subquestions") or [])
+    except Exception:  # noqa: BLE001 - a run without a plan still gets one claim
+        subs = []
+    if not subs:
+        subs = [{"id": "Q1", "question": question}]
+    cluster_of = {m: c["id"] for c in st.clusters() for m in c.get("members", [])}
+    items = st.evidence()
+    claims = []
+    for n, q in enumerate(subs, 1):
+        by_source: dict[str, list[dict]] = {}
+        for e in items:
+            if e.get("subq") == q.get("id"):
+                by_source.setdefault(e["source"], []).append(e)
+        evidence = []
+        for sid, rows in by_source.items():
+            sm = st.source_meta(sid)
+            evidence.append({
+                "url": sm.get("url") or sm.get("final_url") or "",
+                "source_type": "PRIMARY" if sm.get("kind") == "primary" else "SECONDARY",
+                "stance": "",
+                "origin": cluster_of.get(sid, sid),
+                "cited": [f"{sid}:{r['id']}" for r in rows],
+                "quotes": [str(r.get("span") or "")[:400] for r in rows],
+            })
+        claims.append({"id": f"c{n}", "text": str(q.get("question") or ""), "claim_type": "FACT", "centrality": 2,
+                       "researched": True, "verdict": "", "confidence": "", "rationale": "", "evidence": evidence})
+    subject = {"type": "post", "retrieved": time.strftime("%Y-%m-%d", time.gmtime(clock()))}
+    if post_url:
+        subject["url"] = post_url
+    else:
+        subject["text_excerpt"] = question[:500]
+    return {"schema_version": "smbf.report/1", "subject": subject, "claims": claims, "ai_signals": [], "account_signals": [],
+            "coordination": [], "domains": [], "handles": [], "media": [],
+            "fetch": {"stealth": False, "backend": "research run"}, "red_flags": [], "limitations": [],
+            "needs_human": True, "status": "DRAFT"}
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="smbf research",
@@ -1382,6 +1427,10 @@ def build_parser() -> argparse.ArgumentParser:
     run_arg(p)
     p = sub.add_parser("status", help="budgets, counters, sources, evidence, gaps")
     run_arg(p)
+    p = sub.add_parser("report-skeleton", help="print a report skeleton from the run: claims with their stored evidence filled in, "
+                                               "verdicts, confidence, rationale and stances left empty for you")
+    run_arg(p)
+    p.add_argument("--post-url", default="", help="the address of the post that is being checked (subject.url)")
     return ap
 
 
@@ -1477,6 +1526,12 @@ def _dispatch(a, http_get, search, clock) -> int:
         _emit(eng.next_round())
     elif a.cmd == "status":
         _emit(eng.status())
+    elif a.cmd == "report-skeleton":
+        _emit(report_skeleton(st, a.post_url, clock))
+        print("Fill in: each claim's verdict (TRUE, MOSTLY_TRUE, MIXED, MISLEADING, MOSTLY_FALSE, FALSE, UNVERIFIABLE or UNREACHABLE), "
+              "confidence (HIGH, MEDIUM or LOW), rationale (factual sentences that end in [S#:e#]) and each evidence stance (SUPPORTS, "
+              "REFUTES, CONTEXT or NEUTRAL); delete evidence that does not bear on the claim; one claim per fact. Then: smbf.py validate.",
+              file=sys.stderr)
     return 0
 
 
