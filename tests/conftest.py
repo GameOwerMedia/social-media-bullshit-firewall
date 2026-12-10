@@ -21,12 +21,27 @@ def _blocked(*args, **kwargs):
     raise NetworkBlocked("tests are offline: a network call was attempted")
 
 
+LOOPBACK = ("127.0.0.1", "::1")
+
+
+def _loopback_only(real, host_index):
+    """Allow a connection to the machine itself (a throw-away test server) and nothing else."""
+    def guard(*args, **kwargs):
+        target = args[host_index] if len(args) > host_index else None
+        host = target[0] if isinstance(target, tuple) else target
+        if host in LOOPBACK:
+            return real(*args, **kwargs)
+        raise NetworkBlocked("tests are offline: a network call was attempted")
+    return guard
+
+
 @pytest.fixture(autouse=True)
 def offline(monkeypatch, tmp_path):
-    monkeypatch.setattr(socket.socket, "connect", _blocked)
-    monkeypatch.setattr(socket.socket, "connect_ex", _blocked)
-    monkeypatch.setattr(socket, "create_connection", _blocked)
-    monkeypatch.setattr(socket, "getaddrinfo", _blocked)
+    # only the machine itself stays reachable (the local test servers of the fetcher tests); every other address raises
+    monkeypatch.setattr(socket.socket, "connect", _loopback_only(socket.socket.connect, 1))
+    monkeypatch.setattr(socket.socket, "connect_ex", _loopback_only(socket.socket.connect_ex, 1))
+    monkeypatch.setattr(socket, "create_connection", _loopback_only(socket.create_connection, 0))
+    monkeypatch.setattr(socket, "getaddrinfo", _loopback_only(socket.getaddrinfo, 0))
     for k in list(os.environ):
         if k.startswith("SMBF_"):
             monkeypatch.delenv(k, raising=False)
