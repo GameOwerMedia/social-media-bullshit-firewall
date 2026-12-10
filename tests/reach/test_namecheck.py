@@ -9,6 +9,7 @@ import inspect
 import io
 import json
 import re
+import threading
 import urllib.parse
 from pathlib import Path
 
@@ -33,13 +34,14 @@ def probe_url(rule, name):
     return rule["probe_url"].replace("{name}", urllib.parse.quote(name, safe=""))
 
 
-def pacer():
+def pacer(name=None):
+    """A pacer of a run that already passed its gates, for one name (as check_username hands it out)."""
     clk = Clock()
-    return h.HostPacer(clock=clk, sleep=clk.sleep)
+    return h._granted_pacer(names=None if name is None else (name,), requests=1, clock=clk, sleep=clk.sleep)
 
 
 def site(rule, name, net):
-    return h.check_site(rule, name, http_get=net, pacer=pacer(), now=now)
+    return h.check_site(rule, name, http_get=net, pacer=pacer(name), now=now)
 
 
 def net_with(rule, status, body, headers=None, final_url=None, name=None):
@@ -810,3 +812,116 @@ def test_cli_one_name_still_works():
     code = h.main(["check", "--name", "fixtureowl", "--site", "github", "--purpose", PURPOSE, "--acknowledge-opt-in"],
                   http_get=net, stdout=out, stderr=err, now=now, env={}, clock=Clock(), sleep=lambda s: None)
     assert code == 0 and json.loads(out.getvalue())["results"][0]["state"] == "EXISTS"
+
+
+# ------------------------------------------------------------------------------------------------ the gates hold on every path to a request
+
+def test_check_site_sends_nothing_without_a_checked_run():
+    rule = RULES["by_id"]["github"]
+    net = FakeNet()
+    for i in range(20):                                           # a loop over names with a plain pacer
+        clk = Clock()
+        with pytest.raises(h.GuardrailRefusal) as e:
+            h.check_site(rule, f"name{i}", http_get=net, pacer=h.HostPacer(clock=clk, sleep=clk.sleep), now=now)
+        assert e.value.code == "GATE_REQUIRED"
+    assert net.calls == []
+
+
+def test_a_pacer_granted_for_one_name_serves_that_name_and_a_fixed_number_of_requests():
+    rule = RULES["by_id"]["github"]
+    clk = Clock()
+    pc = h._granted_pacer(names=("alice",), requests=1, clock=clk, sleep=clk.sleep)
+    net = FakeNet().add(probe_url(rule, "alice"), 404, '{"message":"Not Found"}').add(probe_url(rule, "bob"), 404, '{"message":"Not Found"}')
+    assert h.check_site(rule, "alice", http_get=net, pacer=pc, now=now)["state"] == h.NOT_FOUND
+    for name in ("alice", "bob"):                                 # the same name again, and another name, on the same grant
+        with pytest.raises(h.GuardrailRefusal) as e:
+            h.check_site(rule, name, http_get=net, pacer=pc, now=now)
+        assert e.value.code == "GATE_REQUIRED"
+    assert len(net.calls) == 1
+    other = h._granted_pacer(names=("alice",), requests=5, clock=clk, sleep=clk.sleep)
+    with pytest.raises(h.GuardrailRefusal):
+        h.check_site(rule, "bob", http_get=net, pacer=other, now=now)
+    assert len(net.calls) == 1
+
+
+def test_a_second_name_in_one_process_is_refused_and_sends_nothing():
+    rule = RULES["by_id"]["github"]
+    net = net_with(rule, 404, '{"message":"Not Found"}', name="fixtureowl")
+    run(net=net)
+    n = len(net.calls)
+    with pytest.raises(h.GuardrailRefusal) as e:
+        run(name="someoneelse", net=net)
+    assert e.value.code == "TOO_SOON" and len(net.calls) == n
+
+
+def test_two_overlapping_username_checks_cannot_both_pass_the_pause_gate():
+    rule = RULES["by_id"]["github"]
+    barrier = threading.Barrier(2, timeout=0.5)
+    local = threading.local()
+
+    def clock():                                                  # the first read of the gate by each thread waits for the other one
+        if not getattr(local, "seen", False):
+            local.seen = True
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass
+        return 1000.0
+    outcomes, lock = [], threading.Lock()
+
+    def worker():
+        net = net_with(rule, 404, '{"message":"Not Found"}', name="fixtureowl")
+        try:
+            h.check_username("fixtureowl", ["github"], acknowledge_opt_in=True, purpose=PURPOSE, http_get=net, rules=RULES, env={}, now=now,
+                             clock=clock, sleep=lambda s: None)
+            result = "sent"
+        except h.GuardrailRefusal as exc:
+            result = exc.code
+        with lock:
+            outcomes.append(result)
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert sorted(outcomes) == ["TOO_SOON", "sent"], outcomes
+
+
+# ------------------------------------------------------------------------------------------------ absence and presence need the documented answer
+
+@pytest.mark.parametrize("body", ["{}", "null", '{"message":"404 User Not Found"}', "[[]]"])
+def test_gitlab_absence_is_exactly_an_empty_list(body):
+    rule = RULES["by_id"]["gitlab"]
+    r = site(rule, "fixtureowl", net_with(rule, 200, body, name="fixtureowl"))
+    assert r["state"] == h.UNKNOWN, r
+    assert site(rule, "fixtureowl", net_with(rule, 200, "[]", name="fixtureowl"))["state"] == h.NOT_FOUND
+
+
+def test_codeberg_absence_is_the_api_json_not_any_404_with_those_words():
+    rule = RULES["by_id"]["codeberg"]
+    for body in ("<html><body>This page does not exist</body></html>", '{"errors":["the page does not exist"]}', "does not exist"):
+        r = site(rule, "fixtureowl", net_with(rule, 404, body, name="fixtureowl"))
+        assert r["state"] == h.UNKNOWN, (body, r)
+    st, body = spec(rule, "absent")
+    assert site(rule, "fixtureowl", net_with(rule, st, body, name="fixtureowl"))["state"] == h.NOT_FOUND
+
+
+def test_wikipedia_record_of_another_user_is_not_exists():
+    rule = RULES["by_id"]["wikipedia-en"]
+    r = site(rule, "Bob", net_with(rule, 200, '{"query":{"users":[{"userid":1,"name":"Alice"}]}}', name="Bob"))
+    assert r["state"] == h.UNKNOWN and r["error_code"] == "NO_POSITIVE_MARKER" and r["sentence"].startswith("Could not determine whether an account named Bob")
+    r = site(rule, "Bob", net_with(rule, 200, '{"query":{"users":[{"name":"Bob","userid":""}]}}', name="Bob"))
+    assert r["state"] == h.UNKNOWN
+    own = site(rule, "Bob", net_with(rule, 200, '{"query":{"users":[{"userid":7,"name":"Bob"}]}}', name="Bob"))
+    assert own["state"] == h.EXISTS and "equal to the name" in own["evidence"]["signal"]
+    spaced = site(rule, "Media_Wiki_default", net_with(rule, 200, '{"query":{"users":[{"userid":7,"name":"Media Wiki default"}]}}', name="Media_Wiki_default"))
+    assert spaced["state"] == h.EXISTS                            # underscores and spaces are the same in a user name
+
+
+def test_a_redirect_to_a_login_php_page_is_a_login_wall_not_absence():
+    rule = RULES["by_id"]["huggingface"]
+    for final in ("https://huggingface.co/login.php", "https://huggingface.co/login.html?next=/x", "https://huggingface.co/Sign-In.aspx"):
+        r = site(rule, "fixtureowl", net_with(rule, 404, "Not found", final_url=final, name="fixtureowl"))
+        assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", (final, r)
+    other = site(rule, "fixtureowl", net_with(rule, 404, "Not found", final_url="https://huggingface.co/loginfo", name="fixtureowl"))
+    assert other["state"] == h.NOT_FOUND

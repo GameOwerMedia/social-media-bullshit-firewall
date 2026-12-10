@@ -99,7 +99,7 @@ def test_reader_fetches_send_the_user_agent(wire):
 def test_account_check_sends_the_user_agent(wire):
     rule = h.load_rules()["by_id"]["github"]
     clk = Clock()
-    res = h.check_site(rule, "alice", http_get=nf.make_fetcher(), pacer=h.HostPacer(clock=clk, sleep=clk.sleep), now=now)
+    res = h.check_site(rule, "alice", http_get=nf.make_fetcher(), pacer=h._granted_pacer(names=("alice",), requests=1, clock=clk, sleep=clk.sleep), now=now)
     assert res["attempts"][0]["http_status"] == 200
     assert_ua(wire, "smbf-handle-check/")
 
