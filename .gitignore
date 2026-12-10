@@ -16,3 +16,31 @@ local.json
 private-terms.txt
 Thumbs.db
 .DS_Store
+
+# Python tooling
+venv/
+env/
+.tox/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg
+pip-wheel-metadata/
+
+# Editors and agent tools: personal settings never belong in the repository
+.idea/
+.vscode/
+*.swp
+.claude/settings.local.json
+.claude/*.local.*
+.cursor/*.local.*
+CLAUDE.local.md
+.windsurf/*.local.*
+
+# Models, downloaded media and run output
+*.onnx
+*.pt
+*.ckpt
+*.safetensors
+.smbf-checks/

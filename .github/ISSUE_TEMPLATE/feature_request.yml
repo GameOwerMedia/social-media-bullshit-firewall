@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a change or an addition
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        SMBF is read-only and uses public data only: no login, no posting, no CAPTCHA or paywall bypass, no doxxing of private
+        persons. A request that needs one of those cannot be accepted (see docs/ethics-and-limits.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

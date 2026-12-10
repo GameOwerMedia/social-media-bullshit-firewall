@@ -1,45 +1,68 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-10, not tagged)
 
-- Optional tools are found through environment variables (one per tool, e.g. SMBF_MAIGRET, SMBF_EXIFTOOL, SMBF_STEALTH_PYTHON), SMBF_TOOLS_DIR or PATH; the machine-specific default paths were removed from the code.
+Added
 
-- License: Apache License 2.0. Full LICENSE text, a short NOTICE (rea-video attribution), TRADEMARKS.md (name and logo stay with the author;
-  forks rename), license fields in README, CITATION.cff, pyproject.toml and the plugin manifests.
-- Double check for every agent: `smbf_crossexam` can call two judges from two different model families (anthropic, openai, google,
-  xai, aimlapi, local Ollama or LM Studio; `SMBF_JUDGE_A` and `SMBF_JUDGE_B`, keys from the environment only) or take the host
-  agent's own answer. Gate with SINGLE_FAMILY and UNVERIFIED, never a silent single judge; `cross_exam` block in the report
-  (schema-checked, rendered), `cross-exam --report`, MCP tools `judge_pack` and `cross_exam`, `doctor` lists the judges without keys.
-- Install in one command: `install.sh`, `install.ps1`, `uvx`, Claude Code plugin and marketplace, `gemini-extension.json`,
-  `CLAUDE.md`, `GEMINI.md`, Cursor and Windsurf rules, Copilot instructions, MCP snippets and "Add to Cursor" and "Install in VS Code"
-  links (docs/install.md), `smbf.py mcp --list`, a real stdio MCP smoke test.
-- README for the public release: trailer, install table, double check.
-
-- Influencer rating (`smbf_rating.py`, schema `smbf.rating/1`): INFLUENCER RATING 0-100 (risk) of a PUBLIC account, its own scale,
-  never part of the BULLSHIT LEVEL. Eight parts (engagement vs size tier, follower growth anomalies, follow ratio, age and cadence,
-  reposts, comments, fact-check history from local reports, AI content); every part names its source and retrieval date; no data
-  is UNKNOWN, never zero; coverage below 40 gives no number. Interpretive parts count only when two judges of different model
-  families agree (smbf_crossexam): VERIFIED, else SINGLE_FAMILY, UNVERIFIED or SPLIT. Online only through official public APIs
-  (Bluesky AppView, Mastodon, YouTube Data API with the owner's key); Instagram, TikTok, Facebook, Threads, LinkedIn, X, Reddit and
-  Social Blade are BLOCKED_BY_SITE without a request; X API public_metrics JSON from the agent's own tools is accepted.
-  `smbf.py rating`, `check --rating`, MCP `influencer_rating`, report section "Influencer rating", docs/influencer-rating.md.
-
+- Media path (`smbf.py media`, `check --media/--clip/--frames/--ocr/--speech`): exiftool, c2patool, yt-dlp, ffmpeg, rapidocr,
+  faster-whisper, all optional, all subprocesses.
+- Real, opt-in stealth fetch (`--stealth`, `SMBF_STEALTH=1`): headless Chromium with a realistic fingerprint, a Chrome-TLS
+  impersonating second tier, a route guard, no cookies, no CAPTCHA solving; reports say "stealth: on" and the backend.
+- BULLSHIT LEVEL: AI text and AI media are separate named parts, up to 50 points each, strong signals only (combined
+  confidence >= 0.60). Signals carry a `modality`.
+- WHOIS port-43 fallback when RDAP has no answer. MCP server supports mcp 2.x (`MCPServer`) and has an `analyze_media` tool.
 - Video teardown: rea-video (JuneYaooo, Apache-2.0, commit 70a0d5e) vendored in `vendor/rea-video` with its LICENSE, NOTICE and a
   list of our changes; offline by default, no ChatCut, no installer, no remake or capsule commands; online options behind
-  `--teardown-allow-online` and the owner's yes. `smbf.py teardown`, `rea`, `check --teardown`, MCP `teardown_video`, report
-  section "Video teardown (rea-video)", signals (AI media estimates capped, template montage, repeated shots, hook order,
-  reused footage by perceptual hash), docs/video-teardown.md, requirements-teardown.txt.
+  `--teardown-allow-online` and the user's yes. `smbf.py teardown`, `rea`, `check --teardown`, MCP `teardown_video`, report
+  section "Video teardown (rea-video)", docs/video-teardown.md, requirements-teardown.txt.
+- Influencer rating (`smbf_rating.py`, schema `smbf.rating/1`): INFLUENCER RATING 0-100 (risk) of a public account, its own scale,
+  never part of the BULLSHIT LEVEL; no data is UNKNOWN, never zero; interpretive parts count only after two judges of different
+  model families (VERIFIED, else SINGLE_FAMILY, UNVERIFIED or SPLIT). Online only through official public APIs (Bluesky AppView,
+  Mastodon, YouTube Data API with the user's own key). `smbf.py rating`, `check --rating`, MCP `influencer_rating`,
+  docs/influencer-rating.md.
+- Double check for every agent: `smbf_crossexam` calls two judges from two different model families (anthropic, openai, google,
+  xai, aimlapi, local) or takes the host agent's own answer; SINGLE_FAMILY and UNVERIFIED are stated, never hidden. MCP tools
+  `judge_pack` and `cross_exam`.
+- Install in one command: `install.sh`, `install.ps1`, `uvx` from the git URL, Claude Code plugin and marketplace,
+  `gemini-extension.json`, `GEMINI.md`, `.claude/CLAUDE.md`, Cursor and Windsurf rules, Copilot instructions, MCP snippets
+  (docs/install.md), `smbf.py mcp --list`, a real stdio MCP smoke test. Optional tools are found through environment variables,
+  `SMBF_TOOLS_DIR` or PATH; no machine-specific default path remains.
+- License: Apache License 2.0 (LICENSE, a short NOTICE, TRADEMARKS.md). Public README with trailer and a media note.
+- `smbf.py doctor --require NAMES` exits 1 when a named tool is missing. Plugin icon, issue and pull-request templates,
+  Dependabot for GitHub Actions and pip, `.gitattributes` and a longer `.gitignore`.
 
-- Real, opt-in stealth fetch (`--stealth`, `SMBF_STEALTH=1`): headless Chromium with a realistic fingerprint, Chrome-TLS-impersonating
-  second tier, route guard, no cookies, no CAPTCHA solving; reports say "stealth: on" and the backend. The 0.1 text
-  "stealth changes nothing" is gone.
-- Media path (`smbf.py media`, `check --media/--clip/--frames/--ocr/--speech`): exiftool, c2patool, yt-dlp, ffmpeg,
-  rapidocr, faster-whisper, all optional, all subprocesses.
-- BULLSHIT LEVEL: AI text and AI media are separate named parts, up to 50 points each, strong signals only
-  (combined confidence >= 0.60). Example level 831 -> 861. Signals carry a `modality`.
-- WHOIS port-43 fallback when RDAP has no answer. MCP server supports mcp 2.x (`MCPServer`) and has an
-  `analyze_media` tool.
-- Test setup no longer copies the real environment into subprocess tests; tests never start the real browser.
+Security (from the independent audit of 2026-12-10)
+
+- Report text is inert: everything that comes from a post, a page, OCR or a transcript is escaped before it reaches `report.md`
+  (no remote image, no raw HTML, no clickable or javascript: link, no terminal control characters). New `smbf_md.py`.
+- The page-text parser is linear: the two quadratic regular expressions are gone, input is capped at 2 MB for parsing with a
+  clear note, and a hostile 256 KB page is parsed in milliseconds instead of many seconds.
+- One network guard (`smbf_net.py`): a host is resolved once, every answer is checked, and the connection goes to a checked
+  address (DNS rebinding closed for the page fetch and the WHOIS socket). Carrier-grade NAT (100.64.0.0/10), IPv4-mapped,
+  IPv4-compatible and NAT64 IPv6 forms, 6to4, Teredo and other reserved ranges are refused. Environment proxies are ignored.
+- `--clip` runs yt-dlp through a local guard proxy (`smbf_clipguard.py`) that applies the same rule to every hop, redirects
+  included. Plain `http://` clips and unusual ports are refused (reported as `REFUSED`).
+- The stealth guard fails closed on any error, and a page that was not put offline after a failed guard setup is discarded.
+- A timeout now ends the whole process group on Linux and macOS (each tool starts in its own session), as it already did on
+  Windows. Child programs and the stealth worker get a whitelisted environment: no API keys, no proxies.
+- MCP `check_post` no longer takes a stealth argument; stealth over MCP needs `SMBF_STEALTH=1` in the server's environment.
+  AGENTS.md, README, SECURITY.md and the code agree.
+- RapidOCR no longer downloads a model unless `SMBF_OCR_ALLOW_DOWNLOAD=1`.
+- The installers validate `--dir` before replacing anything (they used to delete whatever it pointed at), accept `--ref`, and
+  no longer claim they never touch agent config.
+- SECURITY.md lists every environment variable the code reads and why.
+
+Fixed
+
+- `doctor` no longer reports a tool as present with an empty path, and exits non-zero when a required tool is missing.
+- A refused handle-lookup option raises an error instead of an `assert` (which `python -O` removes).
+- The sample report is marked as a hand-written illustration; the rating shows an "uncalibrated heuristic" line.
+- Install and MCP lines that named a PyPI package we do not own (`smbf`) now use the git URL or a clone.
+- One version (0.2.0) everywhere; README, install docs and NOTICE corrected (FNBF is public; model licences listed in NOTICE.md;
+  "owner" wording removed; a private product name removed from the roadmap; fictional handles in tests).
+- SKILL.md description under 1,024 characters; `claude plugin validate` passes without warnings.
+- CI fails when the product is broken (see the "Tests" section of the README for what it covers and what it does not), and tests
+  that only searched documents were replaced by tests that run the code where there is behaviour.
 
 ## 0.1.0 (2026-12-09, local)
 

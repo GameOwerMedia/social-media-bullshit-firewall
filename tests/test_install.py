@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills" / "social-media-bullshit-firewall"
 INSTALL = (ROOT / "docs" / "install.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-FILES = ["install.sh", "install.ps1", "docs/install.md", "CLAUDE.md", "GEMINI.md", "gemini-extension.json", ".cursor/rules/smbf.mdc",
+FILES = ["install.sh", "install.ps1", "docs/install.md", ".claude/CLAUDE.md", "GEMINI.md", "gemini-extension.json", ".cursor/rules/smbf.mdc",
          ".github/copilot-instructions.md", ".windsurf/rules/smbf.md"]
 
 
@@ -22,14 +22,20 @@ def test_files_exist():
     assert [f for f in FILES if not (ROOT / f).is_file()] == []
 
 
-def test_readme_has_one_click_install_under_the_trailer_and_above_the_rest():
+def test_readme_install_section_comes_after_the_trailer_and_points_at_real_things():
     i_video, i_install, i_rest = (README.index(h) for h in ("## Watch the video", "## Install in one click", "## One post, one report"))
     assert i_video < i_install < i_rest
     section = README[i_install:i_rest]
-    for needle in ("install.sh | sh", "install.ps1 | iex", "/plugin marketplace add GameOwerMedia/social-media-bullshit-firewall",
-                   "/plugin install smbf@social-media-bullshit-firewall", "codex mcp add smbf", "gemini extensions install",
-                   "uvx --from", "Cursor", "VS Code", "Windsurf", "Devin", "Copilot", "Claude Desktop"):
-        assert needle in section, needle
+    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    repo = plugin["repository"]
+    slug = repo.removeprefix("https://github.com/")
+    assert f"/plugin marketplace add {slug}" in section
+    assert f"/plugin install {plugin['name']}@{market['name']}" in section
+    scripts = re.findall(r"raw\.githubusercontent\.com/([\w.-]+/[\w.-]+)/main/(install\.(?:sh|ps1))", section)
+    assert {name for _, name in scripts} == {"install.sh", "install.ps1"}
+    assert all(owner_repo == slug and (ROOT / name).is_file() for owner_repo, name in scripts)
+    assert f"git+{repo}" in section and f"gemini extensions install {repo}" in section
 
 
 def test_plugin_and_marketplace_match_the_install_commands():
@@ -73,14 +79,18 @@ def test_installers_never_touch_secrets_or_agent_config_files():
         assert not re.search(r"(settings\.json|config\.toml|mcp_config\.json|claude_desktop_config)", text), name
 
 
-def test_double_check_gate_is_documented_everywhere():
+def test_documented_judge_settings_and_statuses_match_the_code():
+    """The install guide, README and AGENTS.md name exactly the variables, providers and statuses the code knows."""
+    import smbf_crossexam as X
+    variables = {k for names in X.KEY_ENV.values() for k in names} | set(X.BASE_ENV.values()) | {"SMBF_JUDGE_A", "SMBF_JUDGE_B"}
+    for var in variables:
+        assert var in INSTALL, var
+    for provider in X.PROVIDER_FAMILY:
+        assert provider in INSTALL, provider
     for doc in ("README.md", "AGENTS.md", "skills/social-media-bullshit-firewall/SKILL.md", "docs/install.md", "docs/DESIGN.md"):
         text = (ROOT / doc).read_text(encoding="utf-8")
-        assert "SINGLE_FAMILY" in text and "UNVERIFIED" in text and "VERIFIED" in text, doc
-    for provider in ("anthropic", "openai", "google", "xai", "aimlapi", "local"):
-        assert provider in INSTALL
-    for var in ("SMBF_JUDGE_A", "SMBF_JUDGE_B", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "AIMLAPI_KEY"):
-        assert var in INSTALL, var
+        for status in X.STATUSES:
+            assert status in text, (doc, status)
 
 
 def test_mcp_list_works_without_the_sdk(clean_env):

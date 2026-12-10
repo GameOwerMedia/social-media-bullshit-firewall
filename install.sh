@@ -90,7 +90,9 @@ if [ -n "$SOURCE" ]; then
     (cd "$SOURCE" && tar -cf - --exclude=.git --exclude=__pycache__ --exclude=.pytest_cache .) | (cd "$APP" && tar -xf -)
   else say "  would copy $SOURCE to $APP"; fi
 elif command -v git >/dev/null 2>&1; then
-  if [ -d "$APP/.git" ]; then run git -C "$APP" pull --ff-only --quiet
+  if [ -d "$APP/.git" ]; then
+    if [ "$REF" = main ]; then run git -C "$APP" pull --ff-only --quiet
+    else run git -C "$APP" fetch --depth 1 --quiet origin "$REF"; run git -C "$APP" checkout --quiet FETCH_HEAD; fi
   else run rm -rf "$APP"; run mkdir -p "$(dirname "$APP")"; run git clone --depth 1 --quiet --branch "$REF" "$REPO_URL" "$APP"; fi
 elif command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
   run rm -rf "$APP"; run mkdir -p "$APP"

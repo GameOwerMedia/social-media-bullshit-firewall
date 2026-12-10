@@ -1,2 +1,24 @@
+# Line endings: LF in the repository on every platform, so a Windows checkout cannot break the shell scripts or the tests.
 * text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.cff text eol=lf
+
+# Binary files are never diffed or normalised.
 *.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.mp4 binary
+*.onnx binary
+*.pdf binary
+*.ico binary
+*.zip binary
+*.gz binary
+
+# Vendored third-party code keeps its upstream bytes; GitHub's language bar and diffs skip it.
+skills/social-media-bullshit-firewall/vendor/** linguist-vendored

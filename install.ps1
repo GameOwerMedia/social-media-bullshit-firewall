@@ -82,7 +82,10 @@ if ($Source) {
   Step { if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force $Dir | Out-Null
          Get-ChildItem -Force $Source | Where-Object { $_.Name -notin '.git','__pycache__','.pytest_cache' } | Copy-Item -Recurse -Force -Destination $Dir } "copy $Source to $Dir"
 } elseif (Get-Command git -ErrorAction SilentlyContinue) {
-  if (Test-Path (Join-Path $Dir '.git')) { Step { git -C $Dir pull --ff-only --quiet } "git -C $Dir pull --ff-only" }
+  if (Test-Path (Join-Path $Dir '.git')) {
+    if ($Ref -eq 'main') { Step { git -C $Dir pull --ff-only --quiet } "git -C $Dir pull --ff-only" }
+    else { Step { git -C $Dir fetch --depth 1 --quiet origin $Ref; git -C $Dir checkout --quiet FETCH_HEAD } "git -C $Dir fetch --depth 1 origin $Ref, then check it out" }
+  }
   else { Step { if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force (Split-Path $Dir) | Out-Null; git clone --depth 1 --quiet --branch $Ref $RepoUrl $Dir } "git clone --depth 1 --branch $Ref $RepoUrl $Dir" }
 } else {
   Step { $zip = Join-Path ([IO.Path]::GetTempPath()) 'smbf-main.zip'; $tmp = Join-Path ([IO.Path]::GetTempPath()) ('smbf-' + [guid]::NewGuid())

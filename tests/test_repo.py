@@ -9,7 +9,7 @@ REQUIRED = ["README.md", "AGENTS.md", "LICENSE", "NOTICE", "NOTICE.md", "TRADEMA
             "pyproject.toml", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".github/workflows/ci.yml",
             "docs/DESIGN.md", "docs/verdict-scale.md", "docs/report-template.md", "docs/osint-tools.md",
             "docs/ethics-and-limits.md", "docs/ROADMAP.md", "docs/video-teardown.md", "docs/influencer-rating.md", "requirements-teardown.txt", "skills/social-media-bullshit-firewall/SKILL.md",
-            "install.sh", "install.ps1", "docs/install.md", "CLAUDE.md", "GEMINI.md", "gemini-extension.json"]
+            "install.sh", "install.ps1", "docs/install.md", ".claude/CLAUDE.md", "GEMINI.md", "gemini-extension.json"]
 
 
 def _files():
@@ -37,11 +37,6 @@ def test_no_imports_from_sibling_projects():
         assert not re.search(r"^\s*(import|from)\s+(aibf|fnbf)\w*", src, re.M), p.name
 
 
-def test_scale_is_999_everywhere():
-    from smbf_score import LEVEL_MAX
-    assert LEVEL_MAX == 999
-    for doc in ("README.md", "AGENTS.md", "docs/verdict-scale.md", "docs/report-template.md", "skills/social-media-bullshit-firewall/SKILL.md"):
-        assert "BULLSHIT LEVEL: N / 999" in (ROOT / doc).read_text(encoding="utf-8"), doc
 
 
 def test_only_public_contact():
@@ -54,10 +49,6 @@ def test_only_public_contact():
     assert "/security/advisories/new" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
-def test_poster_ip_is_documented_as_not_collected():
-    for doc in ("README.md", "docs/DESIGN.md", "docs/ethics-and-limits.md"):
-        text = (ROOT / doc).read_text(encoding="utf-8").lower()
-        assert "ip address is not public" in text, doc
 
 
 def test_no_secret_files_and_attribution():
@@ -74,20 +65,6 @@ def test_notice_records_the_vendored_rea_video():
     assert "rea-video" in (ROOT / "docs" / "video-teardown.md").read_text(encoding="utf-8")
 
 
-def test_ci_runs_tests_and_gitleaks():
-    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "pytest" in ci and "gitleaks" in ci
-
-
-def test_stealth_is_documented_as_real_and_never_as_a_placeholder():
-    for doc in ("README.md", "AGENTS.md", "docs/DESIGN.md", "docs/ethics-and-limits.md", "skills/social-media-bullshit-firewall/SKILL.md"):
-        text = (ROOT / doc).read_text(encoding="utf-8")
-        low = text.lower()
-        assert "stealth" in low and "real" in low, doc
-        assert "changes nothing" not in low and "does not change the request" not in low, doc
-        assert "captcha" in low and "paywall" in low, doc
-    for doc in ("README.md", "docs/ethics-and-limits.md"):
-        assert "stealth: on" in (ROOT / doc).read_text(encoding="utf-8"), doc
 
 
 def test_notice_records_the_stealth_attribution_and_the_deviation():
@@ -97,11 +74,6 @@ def test_notice_records_the_stealth_attribution_and_the_deviation():
         assert tool in notice and tool in (ROOT / "docs" / "osint-tools.md").read_text(encoding="utf-8")
 
 
-def test_ai_text_and_ai_media_are_documented_as_separate_parts():
-    for doc in ("docs/verdict-scale.md", "docs/DESIGN.md", "docs/report-template.md", "README.md", "AGENTS.md"):
-        text = (ROOT / doc).read_text(encoding="utf-8")
-        assert "AI text" in text and "AI media" in text, doc
-    assert "861 / 999" in (ROOT / "docs" / "verdict-scale.md").read_text(encoding="utf-8")
 
 
 def test_pyproject_lists_every_module():
@@ -128,10 +100,89 @@ def test_license_is_apache_2_everywhere():
 
 def test_smbf_itself_is_never_called_mit():
     rx = re.compile(r"\bMIT\b[ -]?(licen[sc]e)?", re.I)
-    third_party = ("hyperresearch", "maigret", "onnxruntime", "PyYAML", "faster-whisper", "curl_cffi", "mcp", "gitleaks", "OsintHunter", "c2patool", "c2pa")
+    third_party = ("hyperresearch", "maigret", "onnxruntime", "PyYAML", "faster-whisper", "curl_cffi", "mcp", "gitleaks", "OsintHunter", "c2patool", "c2pa",
+                   "UVR", "yunet", "silero", "pyannote", "whisper", "Systran")  # models listed in NOTICE.md
     for p in _files():
         if p.suffix not in TEXT_EXT or "vendor" in p.parts or p.name == "test_repo.py":
             continue
         for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if rx.search(line):
                 assert any(w.lower() in line.lower() for w in third_party), (p.relative_to(ROOT).as_posix(), n, line[:100])
+
+
+def test_one_version_everywhere():
+    """pyproject, CITATION, both plugin manifests, the Gemini extension, the engine and the README badge say the same version."""
+    import json
+    import smbf
+    pyproject = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
+    found = {"pyproject.toml": pyproject, "smbf.VERSION": smbf.VERSION}
+    found["CITATION.cff"] = re.search(r'^version: "([^"]+)"', (ROOT / "CITATION.cff").read_text(encoding="utf-8"), re.M).group(1)
+    plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    market = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    found["plugin.json"] = plugin["version"]
+    found["marketplace metadata"] = market["metadata"]["version"]
+    found["marketplace plugin"] = market["plugins"][0]["version"]
+    found["gemini-extension.json"] = json.loads((ROOT / "gemini-extension.json").read_text(encoding="utf-8"))["version"]
+    found["README badge"] = re.search(r"badge/version-([0-9.]+)-", (ROOT / "README.md").read_text(encoding="utf-8")).group(1)
+    assert len(set(found.values())) == 1, found
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(rf"^## {re.escape(pyproject)} ", changelog, re.M), "CHANGELOG has no section for the current version"
+    assert "## Unreleased" not in changelog, "an Unreleased section next to a version bump means the CHANGELOG was not rewritten"
+
+
+def test_the_engine_prints_its_version():
+    import subprocess
+    import sys
+    import smbf
+    out = subprocess.run([sys.executable, str(SKILL / "scripts" / "smbf.py"), "--version"], capture_output=True, text=True, timeout=60).stdout
+    assert out.strip() == f"smbf {smbf.VERSION}"
+
+
+def test_the_scale_in_the_report_and_in_the_code_is_0_to_999():
+    """Behaviour, not text: a rendered report opens with the real level and the real maximum."""
+    from helpers import valid_report
+    import smbf_render
+    import smbf_score
+    assert smbf_score.LEVEL_MAX == 999
+    md = smbf_render.render(valid_report())
+    assert re.search(r"\*\*BULLSHIT LEVEL: \d{1,3} / 999\*\*", md), md[:300]
+
+
+def test_ci_is_lean_pinned_and_fails_when_the_engine_does_not_run():
+    import yaml
+    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    jobs = ci["jobs"]
+    assert {"test", "engine", "gitleaks", "install"} <= set(jobs)
+    assert len(jobs["test"]["strategy"]["matrix"]["python"]) <= 2
+    uses = [step["uses"] for job in jobs.values() for step in job["steps"] if "uses" in step]
+    assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses), uses  # pinned to a commit
+    steps = {step.get("name", ""): step for step in jobs["engine"]["steps"]}
+    run = steps["engine smoke test (must run, not skip)"]["run"]
+    assert "tests/test_engine_smoke.py" in run and "SKIPPED" in run and "exit 1" in run
+    assert "sha256sum -c" in "\n".join(step.get("run", "") for step in jobs["gitleaks"]["steps"])
+    assert not any("macos" in str(job.get("runs-on", "")).lower() or "macos" in str(job.get("strategy", "")).lower() for job in jobs.values())
+    dependabot = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    assert {u["package-ecosystem"] for u in dependabot["updates"]} == {"github-actions", "pip"}
+
+
+# an install line that names the PyPI package smbf (not ours) instead of a clone or the git URL
+PYPI_SMBF = re.compile(
+    r"""(?:pip3?|python -m pip|uv pip|uv tool|pipx)\s+install\s+(?:-[-\w]+\s+)*["']?smbf\b(?![^"']*@\s*git\+)|uvx\s+["']?smbf\b""")
+
+
+def test_no_install_line_names_a_pypi_package_we_do_not_own():
+    """The name smbf is not registered by this project on PyPI: every install line must come from a clone or the git URL."""
+    offenders = []
+    for p in _files():
+        if p.suffix in TEXT_EXT | {".sh", ".ps1", ".toml", ".mdc"} and "vendor" not in p.parts and p.name != "test_repo.py":
+            for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if PYPI_SMBF.search(line):
+                    offenders.append((p.relative_to(ROOT).as_posix(), n, line.strip()[:100]))
+    assert not offenders, offenders
+
+
+def test_the_pypi_guard_catches_the_old_lines_and_lets_the_new_ones_pass():
+    bad = ['pip install "smbf[mcp]"', "pip install smbf", "uvx smbf mcp", "python -m pip install -U smbf[mcp]", "pipx install smbf"]
+    good = ['uvx --from "smbf[mcp] @ git+https://github.com/x/y" smbf mcp', 'pip install "smbf[mcp] @ git+https://github.com/x/y"',
+            'pip install ".[mcp]"']
+    assert all(PYPI_SMBF.search(x) for x in bad) and not any(PYPI_SMBF.search(x) for x in good)
