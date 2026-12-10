@@ -180,14 +180,76 @@ def test_web_robots_disallow_means_no_page_request():
     assert ok["status"] == "OK"
 
 
-def test_web_robots_unreachable_is_noted_and_the_page_fetch_decides():
-    for robots in ((500, "oops"), (403, "no"), (404, "")):
-        r, _ = mk(web_net(robots=robots))
-        res = r.web(PAGE)
-        assert res["status"] == "OK", robots
-    net = FakeNet().add(ROBOTS, exc=FetchTimeout("slow")).add(PAGE, 200, fx_bytes("web_article.html"), {"content-type": "text/html"})
-    res = mk(net)[0].web(PAGE)
-    assert res["status"] == "OK" and any("robots.txt was not reachable" in n for n in res["notes"])
+ARTICLE = fx_bytes("web_article.html")
+
+
+@pytest.mark.parametrize("robots_status", [400, 401, 403, 404, 410, 451])
+def test_robots_4xx_means_no_rules_and_the_page_is_read(robots_status):
+    net = FakeNet().add(ROBOTS, robots_status, "nothing here").add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
+    res = check_envelope(mk(net)[0].web(PAGE))
+    assert res["status"] == "OK" and net.urls() == [ROBOTS, PAGE]
+
+
+@pytest.mark.parametrize("robots_status", [500, 502, 503, 504])
+def test_robots_5xx_means_could_not_check_and_the_page_is_not_fetched(robots_status):
+    net = FakeNet().add(ROBOTS, robots_status, "oops").add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
+    res = check_envelope(mk(net)[0].web(PAGE))
+    assert res["status"] == "ROBOTS_UNREADABLE" and net.urls() == [ROBOTS]
+    assert res["status"] not in ("DISALLOWED_BY_ROBOTS", "NOT_FOUND")
+    assert "could not read robots.txt" in res["error"]["message"] and "assumed disallowed" in res["error"]["message"]
+    assert "not a statement by the site" in res["error"]["message"] and res["error"]["final"] is True
+
+
+def test_robots_unreachable_means_could_not_check_and_the_page_is_not_fetched():
+    for exc in (FetchTimeout("slow"), OSError("connection reset")):
+        net = FakeNet().add(ROBOTS, exc=exc).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
+        res = check_envelope(mk(net)[0].web(PAGE))
+        assert res["status"] in ("ROBOTS_UNREADABLE",), (exc, res["status"])
+        assert net.urls() == [ROBOTS]
+    off_host = FakeNet().add(ROBOTS, 200, "User-agent: *\nAllow: /\n", final_url="https://elsewhere.example/robots.txt").add(PAGE, 200, ARTICLE)
+    res = check_envelope(mk(off_host)[0].web(PAGE))
+    assert res["status"] == "ROBOTS_UNREADABLE" and off_host.urls() == [ROBOTS]
+
+
+def test_robots_cut_body_is_read_only_as_far_as_it_goes():
+    cut_allow = "User-agent: *\nAllow: /\n" + "# padding\n" * 50
+    net = FakeNet().add(ROBOTS, 200, cut_allow, truncated=True).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
+    res = check_envelope(mk(net)[0].web(PAGE))
+    assert res["status"] == "ROBOTS_UNREADABLE" and net.urls() == [ROBOTS] and "longer than the read limit" in res["error"]["message"]
+    cut_disallow = "User-agent: *\nDisallow: /harbour\n" + "# padding\n" * 50
+    net = FakeNet().add(ROBOTS, 200, cut_disallow, truncated=True).add(PAGE, 200, ARTICLE)
+    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "DISALLOWED_BY_ROBOTS" and net.urls() == [ROBOTS]
+    # a rule cut in the middle is dropped, never read as a shorter rule
+    net = FakeNet().add(ROBOTS, 200, "User-agent: *\nDisallow: /harb", truncated=True).add(PAGE, 200, ARTICLE)
+    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "ROBOTS_UNREADABLE"
+
+
+def test_robots_rate_limit_and_guard_refusal_stay_final():
+    net = FakeNet().add(ROBOTS, 429, "slow down").add(PAGE, 200, ARTICLE)
+    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "RATE_LIMITED" and net.urls() == [ROBOTS]
+
+
+def test_feed_robots_5xx_is_could_not_check():
+    net = FakeNet().add(ROBOTS, 503, "").add(FEED, 200, fx_bytes("feed_rss.xml"))
+    res = check_envelope(mk(net)[0].feed(FEED))
+    assert res["status"] == "ROBOTS_UNREADABLE" and net.urls() == [ROBOTS]
+
+
+def test_ignore_robots_skips_the_check_and_says_so():
+    net = FakeNet().add(PAGE, 200, ARTICLE, {"content-type": "text/html"})          # no robots.txt route: asking for it would raise
+    res = check_envelope(mk(net, ignore_robots=True)[0].web(PAGE))
+    assert res["status"] == "OK" and net.urls() == [PAGE] and any("--ignore-robots" in n for n in res["notes"])
+    net = web_net(robots=(200, "User-agent: *\nDisallow: /\n"))
+    assert mk(net, ignore_robots=True)[0].web(PAGE)["status"] == "OK"
+
+
+def test_ignore_robots_is_a_command_line_option_and_never_an_mcp_argument():
+    code, out, err = cli(["--ignore-robots", "web", PAGE], net=FakeNet().add(PAGE, 200, ARTICLE, {"content-type": "text/html"}))
+    assert code == 0 and "robots.txt is not read or obeyed" in err and json.loads(out)["status"] == "OK"
+    code, out, err = cli(["web", PAGE], net=web_net(robots=(200, "User-agent: *\nDisallow: /\n")))
+    assert code == 1 and json.loads(out)["status"] == "DISALLOWED_BY_ROBOTS"
+    mcp_src = (Path(cr.__file__).parent / "smbf_mcp.py").read_text(encoding="utf-8")
+    assert "ignore_robots" not in mcp_src and "ignore-robots" not in mcp_src
 
 
 def test_a_guard_refusal_at_the_robots_step_refuses_the_whole_read():

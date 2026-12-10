@@ -61,12 +61,13 @@ TIMEOUT = "TIMEOUT"
 TOOL_MISSING = "TOOL_MISSING"
 REFUSED_BY_GUARD = "REFUSED_BY_GUARD"
 DISALLOWED_BY_ROBOTS = "DISALLOWED_BY_ROBOTS"
+ROBOTS_UNREADABLE = "ROBOTS_UNREADABLE"          # robots.txt could not be read (5xx, unreachable, cut): the page is not fetched
 OPT_IN_REQUIRED = "OPT_IN_REQUIRED"
 STATUSES = (OK, BAD_INPUT, NOT_FOUND, RATE_LIMITED, PLATFORM_BLOCKED, LOGIN_REQUIRED, NOT_AVAILABLE_WITHOUT_LOGIN,
-            UNREADABLE, UPSTREAM_BROKEN, TIMEOUT, TOOL_MISSING, REFUSED_BY_GUARD, DISALLOWED_BY_ROBOTS, OPT_IN_REQUIRED)
+            UNREADABLE, UPSTREAM_BROKEN, TIMEOUT, TOOL_MISSING, REFUSED_BY_GUARD, DISALLOWED_BY_ROBOTS, ROBOTS_UNREADABLE, OPT_IN_REQUIRED)
 # a final status stops the chain: no other backend is tried, because another route would only be a way around it
 FINAL = {BAD_INPUT, LOGIN_REQUIRED, PLATFORM_BLOCKED, NOT_AVAILABLE_WITHOUT_LOGIN, REFUSED_BY_GUARD,
-         DISALLOWED_BY_ROBOTS, OPT_IN_REQUIRED, RATE_LIMITED}
+         DISALLOWED_BY_ROBOTS, ROBOTS_UNREADABLE, OPT_IN_REQUIRED, RATE_LIMITED}
 
 # --- limits -----------------------------------------------------------------------------------------
 MAX_BODY = 3_000_000
@@ -458,7 +459,7 @@ class Reach:
     """Readers for public sources. Everything goes through ``http_get``; nothing else touches the network."""
 
     def __init__(self, http_get, *, now=None, clock=time.monotonic, sleep=time.sleep, runner=None, env=None,
-                 ytdlp_path: str | None = None, allow_third_party=()):
+                 ytdlp_path: str | None = None, allow_third_party=(), ignore_robots: bool = False):
         if not callable(http_get):
             raise ValueError("an http_get callable must be injected; this module opens no sockets itself")
         self.http_get, self.now, self.clock, self.sleep = http_get, now, clock, sleep
@@ -466,6 +467,7 @@ class Reach:
         self.env = os.environ if env is None else env
         self.ytdlp_path = ytdlp_path or self.env.get("SMBF_YTDLP")
         self.allow_third_party = tuple(allow_third_party)
+        self.ignore_robots = bool(ignore_robots)         # command line only; no MCP argument reaches this
         self._last_host: dict[str, float] = {}
         self._cooldown: dict[str, float] = {}
 
@@ -623,19 +625,45 @@ class Reach:
 
     # ---- generic web page ---------------------------------------------------------------------
     def _robots_allows(self, run: _Run, url: str) -> bool:
+        """One robots.txt policy (RFC 9309): an answer in the 4xx range means the site has no rules; a 5xx answer, an
+        unreachable file, an off-host redirect or a file longer than the read limit means the rules are unknown, so the
+        page is NOT fetched and the call says it could not check (never "the site disallows", never NOT_FOUND). A refusal by the
+        address guard and a rate limit stay final as they are. ``ignore_robots`` (command line only) skips the check."""
+        if self.ignore_robots:
+            run.notes.append("robots.txt was not consulted: --ignore-robots was given for this call")
+            return True
         p = urllib.parse.urlsplit(url)
         robots = f"{p.scheme}://{p.netloc}/robots.txt"
         resp = self._get(run, robots, backend="robots", limit=500_000, accept_404=True)
         if resp is None:
-            if run.status == REFUSED_BY_GUARD or run.status == RATE_LIMITED:
+            if run.status in (REFUSED_BY_GUARD, RATE_LIMITED):
                 return False                       # a refusal is never read as "allowed"
-            run.status, run.error = OK, None       # robots.txt unreachable: the page fetch decides, and it is noted
-            run.notes.append("robots.txt was not reachable; the page fetch decided")
-            return True
-        if resp.status in (404, 410) or not (200 <= resp.status < 300):
-            return True
+            seen = run.attempts[-1].get("http_status") if run.attempts else None
+            if isinstance(seen, int) and 400 <= seen < 500 and seen != 429:
+                run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
+                run.notes.append(f"robots.txt answered HTTP {seen}: no rules, the page fetch decided")
+                return True
+            why = f"HTTP {seen}" if isinstance(seen, int) and seen != 200 else "no usable answer"
+            run.fail(ROBOTS_UNREADABLE, f"could not read robots.txt of {p.netloc} ({why}), assumed disallowed; the page was not fetched. "
+                                        "This is not a statement by the site")
+            return False
+        if 400 <= resp.status < 500:
+            return True                            # 404 and 410 (the only 4xx that _get hands back): no rules
+        if not 200 <= resp.status < 300:
+            run.fail(ROBOTS_UNREADABLE, f"could not read robots.txt of {p.netloc} (HTTP {resp.status}), assumed disallowed; the page was not fetched. "
+                                        "This is not a statement by the site")
+            return False
         rp = urllib.robotparser.RobotFileParser()
-        rp.parse(resp.text().splitlines())
+        lines = resp.text().splitlines()
+        if resp.truncated:
+            rp.parse(lines[:-1])                   # the last line may be cut in the middle
+            if not rp.can_fetch(TOOL_NAME, url):
+                run.fail(DISALLOWED_BY_ROBOTS, f"robots.txt of {p.netloc} disallows this path for {TOOL_NAME}; nothing was fetched")
+                return False
+            run.fail(ROBOTS_UNREADABLE, f"robots.txt of {p.netloc} is longer than the read limit, so its rules are not all known: assumed disallowed; "
+                                        "the page was not fetched. This is not a statement by the site")
+            return False
+        rp.parse(lines)
         if rp.can_fetch(TOOL_NAME, url):
             return True
         run.fail(DISALLOWED_BY_ROBOTS, f"robots.txt of {p.netloc} disallows this path for {TOOL_NAME}; nothing was fetched")
@@ -1657,6 +1685,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--allow-third-party", action="append", default=[], choices=sorted(THIRD_PARTY_READERS), metavar="SERVICE",
                     help="opt in, for this call, to a reader proxy that fetches the page for you. The URL is sent to that third party. "
                          "Choices: " + ", ".join(sorted(THIRD_PARTY_READERS)))
+    ap.add_argument("--ignore-robots", action="store_true",
+                    help="do not read or obey robots.txt for this call. Command line only (there is no MCP argument for it); put it before "
+                         "the reader name: read --ignore-robots web URL")
     sub = ap.add_subparsers(dest="cmd", required=True)
     w = sub.add_parser("web", help="read one public page as text")
     w.add_argument("url")
@@ -1738,8 +1769,10 @@ def main(argv=None, *, http_get=None, env=None, stdout=None, stderr=None, now=No
         if args.cmd == "web" and args.via and args.via not in allowed:
             print(f"refused: {OPT_IN_REQUIRED}: --via {args.via} sends the URL to a third party; add --allow-third-party {args.via} to confirm", file=stderr)
             return 2
+        if args.ignore_robots:
+            print("NOTE: robots.txt is not read or obeyed for this call (--ignore-robots).", file=stderr)
         reach = Reach(http_get or default_fetcher(), now=now, clock=clock, sleep=sleep, runner=runner, env=env,
-                      allow_third_party=allowed)
+                      allow_third_party=allowed, ignore_robots=args.ignore_robots)
         c = args.cmd
         if c == "web":
             res = reach.web(args.url, archive_fallback=args.archive_fallback, third_party=args.via)
