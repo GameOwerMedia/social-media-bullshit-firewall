@@ -1,3 +1,4 @@
+import sys
 import json
 from pathlib import Path
 
@@ -275,3 +276,22 @@ def test_without_the_flag_stealth_is_never_touched():
     web = FakeWeb({POST: (200, {"content-type": "text/plain"}, "Plain fictional text.")})
     r = I.ingest(url=POST, stealth_fetcher=boom, opener=web, host_check=allow_all)
     assert r["status"] == "OK" and I.fetch_info(r)["stealth"] is False and "http (urllib" in I.fetch_info(r)["backend"]
+
+
+def test_the_browser_worker_gets_no_api_keys_and_no_proxy(monkeypatch, tmp_path):
+    py = tmp_path / "python.exe"
+    py.write_text("")
+    monkeypatch.setenv("SMBF_STEALTH_PYTHON", str(py))
+    key = "OPENAI_" + "API_KEY"
+    monkeypatch.setenv(key, "fictional-value-not-a-key")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
+    monkeypatch.setenv("SMBF_JUDGE_A", "openai:fictional-model")
+    seen = {}
+
+    def runner(cmd, timeout, env):
+        seen["env"] = env
+        return 0, (FX / "stealth_worker_ok.json").read_text(encoding="utf-8").replace("\n", " ") + "\n", ""
+    assert ST.fetch_stealth(POST, runner=runner)["ok"]
+    env = seen["env"]
+    assert key not in env and "HTTP_PROXY" not in env and "SMBF_JUDGE_A" not in env
+    assert env["PYTHONUTF8"] == "1" and "PATH" in env or sys.platform == "win32"

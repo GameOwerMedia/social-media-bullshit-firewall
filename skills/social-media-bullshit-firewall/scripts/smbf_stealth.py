@@ -188,7 +188,9 @@ def fetch_stealth(url, runner=None, timeout=120):
     if not ok:
         return {"ok": False, "error": py}
     cmd = [py, str(Path(__file__).resolve()), "--worker", url]
-    env = dict(os.environ)
+    env = T.safe_env()  # the browser worker never sees API keys or proxies
+    if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+        env["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
     if "PLAYWRIGHT_BROWSERS_PATH" not in env:
         browsers = T.find_dir("SMBF_STEALTH_BROWSERS", "smbf-venv/browsers", "browsers")
         if browsers.is_dir():

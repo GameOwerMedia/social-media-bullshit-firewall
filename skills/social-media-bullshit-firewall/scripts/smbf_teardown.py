@@ -48,8 +48,7 @@ ONLINE_WARNING = ("ONLINE MODE: frames or video may leave this computer (VLM) an
 CAVEATS = ["rea-video's live action / AI / 3D / render labels are estimates from a small self-measured test set: confirm with your own eyes.",
            "A teardown shows structure (cuts, pacing, text, sound). It is evidence about how a video was made, never a verdict on whether it is true.",
            "Tool labels came from pixel statistics only unless an agent reviewed the frames (review, then apply-review)."]
-ENV_KEEP = ("PATH", "SystemRoot", "SYSTEMROOT", "windir", "TEMP", "TMP", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "USERPROFILE",
-            "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
+ENV_KEEP = T.SAFE_ENV_KEYS
 AI_LABELS = ("ai_video", "avatar")
 FLAT_BITS = 6  # a hash with fewer than 6 or more than 58 set bits is a flat frame (black, white): never a match
 

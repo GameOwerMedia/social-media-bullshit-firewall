@@ -12,6 +12,8 @@ import signal
 import subprocess
 import sys
 
+import smbf_tools
+
 CREATE_NO_WINDOW = 0x08000000
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 
@@ -41,7 +43,10 @@ def kill_tree(pid: int) -> None:
 
 
 def run(cmd, timeout=60, env=None, cwd=None):
-    """Return (code, stdout, stderr). 127 = cannot start, 124 = timed out (the process tree was ended)."""
+    """Return (code, stdout, stderr). 127 = cannot start, 124 = timed out (the process tree was ended).
+    The child gets a whitelisted environment (smbf_tools.safe_env) unless the caller passes its own: no API keys, no proxies."""
+    if env is None:
+        env = smbf_tools.safe_env()
     try:
         p = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                              encoding="utf-8", errors="replace", env=env, cwd=cwd, **_spawn_kwargs())

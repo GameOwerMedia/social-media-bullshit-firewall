@@ -19,6 +19,20 @@ from pathlib import Path
 
 EXE = (".exe", ".cmd", ".bat") if os.name == "nt" else ("",)
 
+# The only variables a child program (exiftool, yt-dlp, maigret, the stealth worker, the teardown) gets from the caller's
+# environment. API keys, proxies and everything else are left out: a helper that parses a hostile file or page never sees them.
+SAFE_ENV_KEYS = ("PATH", "SystemRoot", "SYSTEMROOT", "windir", "TEMP", "TMP", "TMPDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL",
+                 "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData", "XDG_CACHE_HOME",
+                 "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
+
+
+def safe_env(src=None, extra=None) -> dict:
+    """A whitelisted copy of the environment for a child program, never the whole of it."""
+    src = os.environ if src is None else src
+    env = {k: src[k] for k in SAFE_ENV_KEYS if k in src}
+    env.update(extra or {})
+    return env
+
 # relative places under SMBF_TOOLS_DIR that are tried for each tool
 LAYOUT = {
     "maigret": ("maigret/maigret", "maigret"),
