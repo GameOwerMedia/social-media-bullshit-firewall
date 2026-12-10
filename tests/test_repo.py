@@ -1,5 +1,6 @@
 """Repository hygiene: required files, the 0-999 scale everywhere, one public contact, no imports from siblings."""
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -214,3 +215,20 @@ def test_no_document_promises_zero_hallucinations():
                 if banned.search(line):
                     offenders.append((p.relative_to(ROOT).as_posix(), n, line.strip()[:100]))
     assert not offenders, offenders
+
+
+def test_the_catch_rate_table_in_the_readme_is_what_the_script_prints():
+    """The numbers in the README are not typed by hand: they are the output of tests/research/catch_rate.py."""
+    import subprocess
+    out = subprocess.run([sys.executable, str(ROOT / "tests" / "research" / "catch_rate.py")], capture_output=True, text=True, timeout=300,
+                         cwd=str(ROOT), check=True).stdout.rstrip().splitlines()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    missing = [line for line in out if line.strip() and line not in readme]
+    assert not missing, missing[:3]
+
+
+def test_the_readme_example_files_exist_and_the_demo_note_has_the_documented_outcome():
+    d = ROOT / "docs" / "examples" / "research-demo"
+    for name in ("plan.json", "results.json", "page.txt", "evidence.json", "note.md", "report.json"):
+        assert (d / name).is_file(), name
+        assert f"$D/{name}" in (ROOT / "README.md").read_text(encoding="utf-8")

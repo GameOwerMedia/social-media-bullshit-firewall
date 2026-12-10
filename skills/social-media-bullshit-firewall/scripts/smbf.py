@@ -471,7 +471,7 @@ def cmd_gate(a):
                 Path(a.out).write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             else:
                 _print_json(new)
-            h = out["header"]
+            h = new["answer_gate"]["header"]
         else:
             out = GT.run_gate(store, text, "remove" if a.strict else "mark", False, a.fresh_policy, GT.MIN_OVERLAP, a.lang, verdicts or None)
             if judges:

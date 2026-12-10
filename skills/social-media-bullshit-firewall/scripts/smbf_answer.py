@@ -152,6 +152,11 @@ def gate_report(report: dict, store, strict: bool = False, lang: str = "auto", v
                           "single_source": counts["SINGLE-SOURCE"], "unsupported": counts["UNSUPPORTED"],
                           "contested": counts["CONTESTED"], "non_factual": counts["NON-FACTUAL"], "survivors": survivors})
     h = out["header"]
+    # the section headings added around each rationale are not sentences of the report: take them out of the counts
+    heads = [r for r in results if not any(sp["start"] <= r["start"] < sp["end"] for sp in spans)]
+    if any(r["label"] != "NON-FACTUAL" for r in heads):
+        raise GT.GateError("a section heading was read as a factual sentence; refusing to show a half-gated report")
+    h = {**h, "sentences": h["sentences"] - len(heads), "labels": {**h["labels"], "NON-FACTUAL": h["labels"]["NON-FACTUAL"] - len(heads)}}
     block = {"schema": SCHEMA, "mode": mode, "run": Path(str(store.root)).name,
              "header": {k: h[k] for k in ("sentences", "factual", "labels", "first_failing_gate", "removed", "marked", "abstentions",
                                           "entailment", "notice")},

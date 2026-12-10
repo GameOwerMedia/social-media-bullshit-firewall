@@ -1,0 +1,46 @@
+{
+  "schema_version": "smbf.report/1",
+  "subject": {
+    "url": "https://social.example/post/42",
+    "platform": null,
+    "type": "post",
+    "author_handle": null,
+    "published": null,
+    "retrieved": "2026-12-10",
+    "language": null,
+    "text_excerpt": "The new Harbor Bridge opened in March 2024 and is 1,420 metres long."
+  },
+  "claims": [
+    {
+      "id": "c1",
+      "text": "The new Harbor Bridge opened in March 2024 and is 1,420 metres long.",
+      "claim_type": "FACT",
+      "centrality": 3,
+      "researched": true,
+      "verdict": "MIXED",
+      "confidence": "LOW",
+      "rationale": "The Harbor Bridge in Marlowe Bay opened on 12 March 2024. [S1:e1] The bridge is 1,420 metres long. [S1:e2]",
+      "evidence": [
+        {
+          "url": "https://news-a.example/harbor-bridge",
+          "source_type": "SECONDARY",
+          "stance": "SUPPORTS"
+        }
+      ]
+    }
+  ],
+  "ai_signals": [],
+  "account_signals": [],
+  "coordination": [],
+  "domains": [],
+  "handles": [],
+  "media": [],
+  "fetch": {
+    "stealth": false,
+    "backend": "pasted text (offline)"
+  },
+  "red_flags": [],
+  "limitations": [],
+  "needs_human": true,
+  "status": "FINAL"
+}
