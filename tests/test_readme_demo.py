@@ -36,3 +36,4 @@ def test_the_readme_demo_runs_as_written(tmp_path):
     assert "[UNSUPPORTED G5: number '1,420 metres' is not in the span]" in gated and "[single source]" in gated
     rep = json.loads((tmp_path / "demo-report.json").read_text(encoding="utf-8"))
     assert rep["answer_gate"]["header"]["labels"]["UNSUPPORTED"] == 1 and rep["claims"][0]["verdict"] == "MIXED", "the verdict is not changed by the gate"
+    assert rep["answer_gate"]["header"]["sentences"] == 2, "the headings the glue adds around each rationale are not sentences"
