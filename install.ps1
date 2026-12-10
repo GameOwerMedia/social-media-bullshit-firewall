@@ -1,28 +1,65 @@
-# SMBF installer for Windows (PowerShell 5.1 or 7). No keys, no admin rights, no network beyond fetching this repository.
+# SMBF installer for Windows (PowerShell 5.1 or 7). No keys, no admin rights.
 #
 #   irm https://raw.githubusercontent.com/GameOwerMedia/social-media-bullshit-firewall/main/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/GameOwerMedia/social-media-bullshit-firewall/main/install.ps1))) -Agent claude -Mcp
-#   .\install.ps1 [-Agent auto|all|claude|codex|cursor|gemini|copilot|devin] [-Project] [-Mcp] [-Dir DIR] [-Source PATH] [-DryRun]
+#   .\install.ps1 [-Agent auto|all|claude|codex|cursor|gemini|copilot|devin] [-Project] [-Mcp] [-Dir DIR] [-Source PATH]
+#                 [-Ref TAG_OR_BRANCH] [-Force] [-DryRun]
 #
 # Same steps and same options as install.sh: the repository goes to %USERPROFILE%\.smbf\app, the skill folder is copied
-# to each agent's skills folder, the engine is checked, and with -Mcp a private virtualenv gets the optional MCP SDK and
-# the stdio server is registered with the Claude Code and Codex CLIs when they are installed. It never edits an agent's
-# config file and never asks for a key.
+# to each agent's skills folder, the engine is checked, and with -Mcp a private virtualenv gets the optional MCP SDK from
+# PyPI (pip, the one network step besides fetching this repository) and the Claude Code and Codex CLIs' own "mcp add"
+# command is run when they are installed; that command writes the agent's MCP setting, this script never edits an agent's
+# config file itself. It never asks for a key. -Ref pins what is fetched (a release tag instead of the moving main branch).
+# -Dir is checked before anything is removed: not empty, not your home folder, inside your home folder (-Force allows
+# another place), not a parent of -Source, and either new, empty, or an existing SMBF install.
 param(
   [ValidateSet('auto','all','claude','codex','cursor','gemini','copilot','devin')][string]$Agent = 'auto',
-  [switch]$Project, [switch]$Mcp, [switch]$DryRun,
+  [switch]$Project, [switch]$Mcp, [switch]$DryRun, [switch]$Force,
   [string]$Dir = '',
-  [string]$Source = ''
+  [string]$Source = '',
+  [string]$Ref = 'main'
 )
 $ErrorActionPreference = 'Stop'
 # read live, so a test can point USERPROFILE at a temp folder (the automatic $HOME variable is fixed at startup)
 $UserHome = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { [Environment]::GetFolderPath('UserProfile') }
 $RepoUrl = if ($env:SMBF_REPO_URL) { $env:SMBF_REPO_URL } else { 'https://github.com/GameOwerMedia/social-media-bullshit-firewall' }
 $Skill = 'social-media-bullshit-firewall'
-if (-not $Dir) { $Dir = if ($env:SMBF_APP) { $env:SMBF_APP } else { Join-Path $UserHome '.smbf\app' } }
+$DirGiven = $PSBoundParameters.ContainsKey('Dir')
+if (-not $Dir -and -not $DirGiven) { $Dir = if ($env:SMBF_APP) { $env:SMBF_APP } else { Join-Path $UserHome '.smbf\app' } }
 function Say($m) { Write-Host $m }
 function Die($m) { Write-Error "smbf install: $m"; exit 1 }
 function Step([scriptblock]$b, [string]$what) { if ($DryRun) { Say "  would run: $what" } else { & $b } }
+if ($Ref -notmatch '^[A-Za-z0-9._/-]+$' -or $Ref.StartsWith('-')) { Die '-Ref must be a tag or branch name (letters, digits, . _ - /)' }
+
+# -Dir is validated before anything is removed or written (the folder is replaced on every install)
+function Test-Inside([string]$Child, [string]$Parent) { $c = $Child.TrimEnd('\','/') + '\'; $p = $Parent.TrimEnd('\','/') + '\'; $c.StartsWith($p, [StringComparison]::OrdinalIgnoreCase) }
+function Assert-AppDir([string]$Path, [string]$SourcePath) {
+  if ([string]::IsNullOrWhiteSpace($Path)) { Die '-Dir (or SMBF_APP) is empty: refusing' }
+  if ($Path -match '(^|[\\/])\.\.?([\\/]|$)') { Die "-Dir must not contain . or .. parts: $Path" }
+  if ([IO.Path]::DirectorySeparatorChar -ne '\') { Die 'install.ps1 is the Windows installer: on macOS and Linux use install.sh' }
+  if ($Path -notmatch '^[A-Za-z]:[\\/]') { Die "-Dir must be a full path with a drive letter, got: $Path" }
+  $full = [IO.Path]::GetFullPath($Path).TrimEnd('\','/')
+  $root = [IO.Path]::GetPathRoot($full).TrimEnd('\','/')
+  if (-not $full -or $full -ieq $root) { Die '-Dir is the root of a drive: refusing' }
+  $home1 = [IO.Path]::GetFullPath($UserHome).TrimEnd('\','/')
+  if ($full -ieq $home1) { Die "-Dir is your home folder: refusing (it would be replaced). Choose a new folder, for example $home1\.smbf\app" }
+  if (Test-Inside $home1 $full) { Die "-Dir ($full) contains your home folder: refusing" }
+  if (-not $Force -and -not (Test-Inside $full $home1)) { Die "-Dir ($full) is outside your home folder; add -Force if you really mean it" }
+  if (Test-Path -LiteralPath $full) {
+    $item = Get-Item -LiteralPath $full -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { Die "-Dir ($full) is a link: refusing" }
+    if (-not $item.PSIsContainer) { Die "-Dir ($full) exists and is not a folder" }
+    $any = Get-ChildItem -LiteralPath $full -Force | Select-Object -First 1
+    if ($any -and -not (Test-Path -LiteralPath (Join-Path $full "skills\$Skill\SKILL.md"))) { Die "-Dir ($full) is not empty and is not an SMBF install: refusing to replace it. Choose a new or empty folder" }
+  }
+  if ($SourcePath -and (Test-Path -LiteralPath $SourcePath)) {
+    $sp = [IO.Path]::GetFullPath($SourcePath).TrimEnd('\','/')
+    if (Test-Inside $sp $full) { Die "-Source ($sp) is inside -Dir ($full): the source would be deleted first" }
+    if (Test-Inside $full $sp) { Die "-Dir ($full) is inside -Source ($sp): refusing" }
+  }
+  return $full
+}
+$Dir = Assert-AppDir $Dir $Source
 
 # Python 3.11+ (the Windows Store stub is rejected because it does not run)
 $Py = $null
@@ -46,12 +83,12 @@ if ($Source) {
          Get-ChildItem -Force $Source | Where-Object { $_.Name -notin '.git','__pycache__','.pytest_cache' } | Copy-Item -Recurse -Force -Destination $Dir } "copy $Source to $Dir"
 } elseif (Get-Command git -ErrorAction SilentlyContinue) {
   if (Test-Path (Join-Path $Dir '.git')) { Step { git -C $Dir pull --ff-only --quiet } "git -C $Dir pull --ff-only" }
-  else { Step { if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force (Split-Path $Dir) | Out-Null; git clone --depth 1 --quiet $RepoUrl $Dir } "git clone --depth 1 $RepoUrl $Dir" }
+  else { Step { if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force (Split-Path $Dir) | Out-Null; git clone --depth 1 --quiet --branch $Ref $RepoUrl $Dir } "git clone --depth 1 --branch $Ref $RepoUrl $Dir" }
 } else {
   Step { $zip = Join-Path ([IO.Path]::GetTempPath()) 'smbf-main.zip'; $tmp = Join-Path ([IO.Path]::GetTempPath()) ('smbf-' + [guid]::NewGuid())
-         Invoke-WebRequest "$RepoUrl/archive/refs/heads/main.zip" -OutFile $zip; Expand-Archive $zip $tmp
+         Invoke-WebRequest "$RepoUrl/archive/$Ref.zip" -OutFile $zip; Expand-Archive $zip $tmp
          if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }; New-Item -ItemType Directory -Force $Dir | Out-Null
-         Copy-Item -Recurse -Force (Join-Path (Get-ChildItem $tmp | Select-Object -First 1).FullName '*') $Dir; Remove-Item -Recurse -Force $zip, $tmp } "download $RepoUrl/archive/refs/heads/main.zip"
+         Copy-Item -Recurse -Force (Join-Path (Get-ChildItem $tmp | Select-Object -First 1).FullName '*') $Dir; Remove-Item -Recurse -Force $zip, $tmp } "download $RepoUrl/archive/$Ref.zip"
 }
 $Src = Join-Path $Dir "skills\$Skill"
 if (-not $DryRun -and -not (Test-Path (Join-Path $Src 'SKILL.md'))) { Die "the skill folder is missing in $Dir" }

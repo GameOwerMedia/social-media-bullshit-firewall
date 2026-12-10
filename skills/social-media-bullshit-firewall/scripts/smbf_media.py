@@ -195,15 +195,45 @@ def extract_frames(video, outdir, max_frames=12, run=smbf_proc.run) -> dict:
     return {"status": "OK", "files": files, "tool": "ffmpeg"}
 
 
+def _block_ocr_downloads():
+    """RapidOCR fetches a model file the first time it needs one that is not installed. SMBF does not allow that unless
+    SMBF_OCR_ALLOW_DOWNLOAD=1 (the same rule as the transcript models and the teardown). Returns a function that restores
+    the original, or None when this RapidOCR version has no download hook to close (the caller then says so)."""
+    try:
+        from rapidocr.utils import download_file as df
+        cls = df.DownloadFile
+        original = cls.__dict__["_make_http_request"]  # the raw classmethod object, so restoring it is exact
+    except (ImportError, AttributeError, KeyError):
+        return None
+
+    def refuse(url, logger=None):
+        raise df.DownloadFileException(f"model download blocked: {url}")
+    cls._make_http_request = staticmethod(refuse)
+
+    def restore():
+        cls._make_http_request = original
+    return restore
+
+
 def ocr_images(files, engine=None) -> dict:
+    note = None
     if engine is None:
         if importlib.util.find_spec("rapidocr") is None:
             return {"status": "MISSING", "text": "", "note": "rapidocr not installed: OCR skipped"}
+        restore = None if os.environ.get("SMBF_OCR_ALLOW_DOWNLOAD") == "1" else _block_ocr_downloads()
+        if restore is None and os.environ.get("SMBF_OCR_ALLOW_DOWNLOAD") != "1":
+            note = "this rapidocr version has no download hook SMBF can close: if its models are not installed it may fetch them"
         try:
             from rapidocr import RapidOCR
             engine = RapidOCR()
         except Exception as e:
-            return {"status": "ERROR", "text": "", "note": f"rapidocr could not start: {type(e).__name__}"}
+            blocked = "download blocked" in str(e) or type(e).__name__ == "DownloadFileException"
+            return {"status": "ERROR", "text": "",
+                    "note": ("rapidocr needs a model that is not installed and SMBF does not download models (set SMBF_OCR_ALLOW_DOWNLOAD=1 to allow it)"
+                             if blocked else f"rapidocr could not start: {type(e).__name__}")}
+        finally:
+            if restore:
+                restore()
     parts = []
     for f in files[:20]:
         try:
@@ -216,7 +246,7 @@ def ocr_images(files, engine=None) -> dict:
                 parts.append(f"[{Path(f).name}] {line}")
         except Exception as e:
             parts.append(f"[{Path(f).name}] OCR error: {type(e).__name__}")
-    return {"status": "OK", "text": "\n".join(parts)[:20000], "tool": "rapidocr"}
+    return {"status": "OK", "text": "\n".join(parts)[:20000], "tool": "rapidocr", **({"note": note} if note else {})}
 
 
 def transcribe(path, model_factory=None) -> dict:

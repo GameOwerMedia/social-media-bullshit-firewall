@@ -134,3 +134,57 @@ def test_tool_status_lists_every_optional_tool(monkeypatch):
     st = ME.tool_status(versions=False)
     assert {"exiftool", "c2patool", "ffmpeg", "ffprobe", "yt-dlp", "rapidocr", "faster_whisper"} <= set(st)
     assert st["exiftool"]["present"] is False
+
+
+def _fake_rapidocr(monkeypatch, has_models):
+    """A stand-in with the part of rapidocr that matters: it fetches a model through DownloadFile when the file is missing."""
+    import sys
+    import types
+    from importlib.machinery import ModuleSpec
+
+    class DownloadFileException(Exception):
+        pass
+
+    class DownloadFile:
+        fetched = []
+
+        @classmethod
+        def _make_http_request(cls, url, logger=None):
+            cls.fetched.append(url)
+            return "response"
+
+    def mod(name):
+        m = types.ModuleType(name)
+        m.__spec__ = ModuleSpec(name, None)
+        m.__path__ = []
+        monkeypatch.setitem(sys.modules, name, m)
+        return m
+    top, utils, df = mod("rapidocr"), mod("rapidocr.utils"), mod("rapidocr.utils.download_file")
+    df.DownloadFile, df.DownloadFileException = DownloadFile, DownloadFileException
+    utils.download_file, top.utils = df, utils
+
+    class RapidOCR:
+        def __init__(self):
+            if not has_models:
+                DownloadFile._make_http_request("https://models.example.com/det.onnx")
+
+        def __call__(self, path):
+            return types.SimpleNamespace(txts=["fictional text"])
+    top.RapidOCR = RapidOCR
+    return DownloadFile
+
+
+def test_ocr_does_not_download_models_unless_allowed(monkeypatch):
+    """Before the fix RapidOCR() fetched a missing model without a word in the report."""
+    df = _fake_rapidocr(monkeypatch, has_models=False)
+    r = ME.ocr_images(["a.png"])
+    assert r["status"] == "ERROR" and "does not download models" in r["note"] and df.fetched == []
+    assert df.__dict__["_make_http_request"].__func__.__name__ == "_make_http_request"  # the hook is put back
+
+
+def test_ocr_with_installed_models_works_and_the_opt_in_allows_a_download(monkeypatch):
+    df = _fake_rapidocr(monkeypatch, has_models=True)
+    assert ME.ocr_images(["a.png"])["text"] == "[a.png] fictional text"
+    df = _fake_rapidocr(monkeypatch, has_models=False)
+    monkeypatch.setenv("SMBF_OCR_ALLOW_DOWNLOAD", "1")
+    assert ME.ocr_images(["a.png"])["status"] == "OK" and df.fetched == ["https://models.example.com/det.onnx"]

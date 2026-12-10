@@ -102,3 +102,116 @@ def test_install_sh_installs_the_skill_into_a_temp_home(tmp_path, clean_env):
     assert subprocess.run([sys.executable, str(installed / "scripts" / "smbf.py"), "--version"], capture_output=True, env=env, timeout=60).returncode == 0
     bad = subprocess.run(["sh", str(ROOT / "install.sh"), "--agent", "nonsense"], capture_output=True, text=True, env=env, timeout=60)
     assert bad.returncode != 0 and "unknown agent" in bad.stderr
+
+
+# --- --dir is validated before anything is removed ---------------------------------------------------------
+
+def _sh_install(home, clean_env, *args, source=ROOT):
+    env = {**clean_env, "HOME": str(home)}
+    return subprocess.run(["sh", str(ROOT / "install.sh"), "--source", str(source), "--agent", "claude", *args],
+                          capture_output=True, text=True, env=env, timeout=180)
+
+
+@pytest.fixture
+def home_with_canary(tmp_path):
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    (home / "projects").mkdir()
+    (home / "projects" / "canary.txt").write_text("irreplaceable", encoding="utf-8")
+    return home
+
+
+posix_only = pytest.mark.skipif(sys.platform == "win32" or not shutil.which("sh"), reason="POSIX shell installer")
+
+
+@posix_only
+@pytest.mark.parametrize("make_dir,fragment", [
+    (lambda h, t: "", "empty or the root"),
+    (lambda h, t: "/", "empty or the root"),
+    (lambda h, t: str(h), "your home folder"),
+    (lambda h, t: str(h / "projects"), "not an SMBF install"),
+    (lambda h, t: str(h / ".." / "elsewhere"), "must not contain"),
+    (lambda h, t: "relative/dir", "absolute path"),
+    (lambda h, t: str(t / "outside"), "outside your home folder"),
+])
+def test_install_sh_refuses_a_dangerous_dir_and_removes_nothing(tmp_path, clean_env, home_with_canary, make_dir, fragment):
+    """Before the fix --dir ~/projects ran rm -rf on it."""
+    r = _sh_install(home_with_canary, clean_env, "--dir", make_dir(home_with_canary, tmp_path))
+    assert r.returncode != 0 and fragment in r.stderr, (r.stdout, r.stderr)
+    assert (home_with_canary / "projects" / "canary.txt").read_text(encoding="utf-8") == "irreplaceable"
+
+
+@posix_only
+def test_install_sh_refuses_a_link_and_a_source_that_would_be_deleted(tmp_path, clean_env, home_with_canary):
+    import os
+    os.symlink(home_with_canary / "projects", home_with_canary / "link-to-projects")
+    r = _sh_install(home_with_canary, clean_env, "--dir", str(home_with_canary / "link-to-projects"))
+    assert r.returncode != 0 and (home_with_canary / "projects" / "canary.txt").exists()
+    ok = _sh_install(home_with_canary, clean_env, "--dir", str(home_with_canary / ".smbf" / "app"))
+    assert ok.returncode == 0, ok.stderr
+    app = home_with_canary / ".smbf" / "app"
+    r = _sh_install(home_with_canary, clean_env, "--dir", str(app), source=app)
+    assert r.returncode != 0 and "would be deleted" in r.stderr
+    assert (app / "skills" / "social-media-bullshit-firewall" / "SKILL.md").is_file()
+    r = _sh_install(home_with_canary, clean_env, "--dir", str(app.parent))
+    assert r.returncode != 0 and "not an SMBF install" in r.stderr
+
+
+@posix_only
+def test_install_sh_replaces_an_existing_install_and_accepts_force_for_another_place(tmp_path, clean_env, home_with_canary):
+    app = home_with_canary / ".smbf" / "app"
+    assert _sh_install(home_with_canary, clean_env, "--dir", str(app)).returncode == 0
+    (app / "stale.txt").write_text("old", encoding="utf-8")
+    assert _sh_install(home_with_canary, clean_env, "--dir", str(app)).returncode == 0
+    assert not (app / "stale.txt").exists()
+    outside = tmp_path / "elsewhere" / "smbf"
+    assert _sh_install(home_with_canary, clean_env, "--dir", str(outside), "--dry-run").returncode != 0
+    assert _sh_install(home_with_canary, clean_env, "--dir", str(outside), "--force", "--dry-run").returncode == 0
+    bad = _sh_install(home_with_canary, clean_env, "--ref", "--evil")
+    assert bad.returncode != 0 and "--ref" in bad.stderr
+
+
+def _squash(text):
+    """PowerShell wraps long error lines in the middle of a word: compare without any white space."""
+    return "".join(text.split())
+
+
+def _powershell():
+    return shutil.which("pwsh") or shutil.which("powershell")
+
+
+windows_only = pytest.mark.skipif(sys.platform != "win32" or not _powershell(), reason="PowerShell installer is for Windows")
+
+
+def _ps_install(home, clean_env, *args, source=ROOT):
+    env = {**clean_env, "USERPROFILE": str(home), "HOME": str(home)}
+    return subprocess.run([_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"),
+                           "-Source", str(source), "-Agent", "claude", *args], capture_output=True, text=True, env=env, timeout=240)
+
+
+@windows_only
+@pytest.mark.parametrize("make_dir,fragment", [
+    (lambda h, t: " ", "empty"),
+    (lambda h, t: "C:\\", "root of a drive"),
+    (lambda h, t: str(h), "your home folder"),
+    (lambda h, t: str(h / "projects"), "not an SMBF install"),
+    (lambda h, t: str(h) + "\\..\\elsewhere", "must not contain"),
+    (lambda h, t: "relative\\dir", "full path"),
+    (lambda h, t: str(t / "outside"), "outside your home folder"),
+])
+def test_install_ps1_refuses_a_dangerous_dir_and_removes_nothing(tmp_path, clean_env, home_with_canary, make_dir, fragment):
+    r = _ps_install(home_with_canary, clean_env, "-Dir", make_dir(home_with_canary, tmp_path))
+    assert r.returncode != 0 and _squash(fragment) in _squash(r.stderr + r.stdout), (r.stdout, r.stderr)
+    assert (home_with_canary / "projects" / "canary.txt").read_text(encoding="utf-8") == "irreplaceable"
+
+
+@windows_only
+def test_install_ps1_replaces_an_existing_install_and_refuses_to_delete_its_source(tmp_path, clean_env, home_with_canary):
+    app = home_with_canary / ".smbf" / "app"
+    assert _ps_install(home_with_canary, clean_env, "-Dir", str(app)).returncode == 0
+    (app / "stale.txt").write_text("old", encoding="utf-8")
+    assert _ps_install(home_with_canary, clean_env, "-Dir", str(app)).returncode == 0
+    assert not (app / "stale.txt").exists()
+    r = _ps_install(home_with_canary, clean_env, "-Dir", str(app), source=app)
+    assert r.returncode != 0 and _squash("would be deleted") in _squash(r.stderr + r.stdout)
+    assert (app / "skills" / "social-media-bullshit-firewall" / "SKILL.md").is_file()
