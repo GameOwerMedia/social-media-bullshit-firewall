@@ -131,6 +131,37 @@ def _check_ai(s, where, errs, require_modality=False):
         errs.append(f"{where}: AI signals are evidence, never a verdict (remove {', '.join(sorted(bad))})")
 
 
+ANSWER_GATE_SCHEMA = "smbf.answer_gate/1"
+ANSWER_GATE_LABELS = ("SUPPORTED-BY-SPAN", "SINGLE-SOURCE", "UNSUPPORTED", "NON-FACTUAL", "CONTESTED")
+ANSWER_GATE_JUDGES = ("none", "single-judge", "single-family", "cross-examination")
+
+
+def _check_answer_gate(ag) -> list:
+    """The answer-gate block must say what was checked and must never pretend to be a cross-examination."""
+    if not isinstance(ag, dict) or ag.get("schema") != ANSWER_GATE_SCHEMA:
+        return [f"answer_gate.schema must be {ANSWER_GATE_SCHEMA}"]
+    errs = []
+    if ag.get("mode") not in ("mark", "remove"):
+        errs.append("answer_gate.mode must be mark or remove")
+    h = ag.get("header")
+    if not isinstance(h, dict) or not isinstance(h.get("labels"), dict) or any(
+            not isinstance(h["labels"].get(k), int) or isinstance(h["labels"].get(k), bool) for k in ANSWER_GATE_LABELS):
+        errs.append("answer_gate.header.labels needs a count for each label: " + ", ".join(ANSWER_GATE_LABELS))
+    elif not str(h.get("entailment") or "").strip():
+        errs.append("answer_gate.header.entailment is required: say whether entailment was checked")
+    j = ag.get("judges")
+    if not isinstance(j, dict) or j.get("mode") not in ANSWER_GATE_JUDGES:
+        errs.append("answer_gate.judges.mode must be one of " + ", ".join(ANSWER_GATE_JUDGES))
+    elif j["mode"] == "cross-examination" and (j.get("judges") != 2 or len(set(j.get("families") or [])) != 2):
+        errs.append("answer_gate: a cross-examination needs two judges from two different model families")
+    if not isinstance(ag.get("claims"), list) or not isinstance(ag.get("unbacked_verdicts"), list):
+        errs.append("answer_gate needs claims and unbacked_verdicts lists")
+    for path, key in _iter_keys(ag):
+        if str(key).lower() in SECRET_KEY_NAMES:
+            errs.append(f"answer_gate: {path} looks like a secret; keys never go into a report")
+    return errs
+
+
 def _check_cross_exam(ce) -> list:
     """The cross-examination block must never pretend to be a double verification."""
     if not isinstance(ce, dict) or ce.get("status") not in CROSS_EXAM_STATUS:
@@ -277,6 +308,9 @@ def validate(report) -> list:
     ce = report.get("cross_exam")
     if ce is not None:
         errs += _check_cross_exam(ce)
+    ag = report.get("answer_gate")
+    if ag is not None:
+        errs += _check_answer_gate(ag)
     for path, key in _iter_keys(report):
         if str(key).lower() in FORBIDDEN_KEYS:
             errs.append(f"{path}: SMBF never stores a poster's IP address (it is not public and is not collected)")

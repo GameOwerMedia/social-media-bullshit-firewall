@@ -1235,7 +1235,7 @@ def _read_text_file(path: str, cap: int) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="smbf_gate",
+        prog="smbf_gate.py",
         description="Answer gate G1-G7 (deterministic) with hooks for G8/G9. Output is JSON. "
                     "Exit codes: 0 ran, 1 ran and --fail-on-unsupported found unsupported sentences, "
                     "2 bad input, 3 internal error.")

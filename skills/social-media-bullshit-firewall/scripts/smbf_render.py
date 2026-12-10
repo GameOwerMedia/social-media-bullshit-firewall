@@ -39,6 +39,12 @@ T = {
         "ce": "Cross-examination (two model families)", "ce_judges": "Judges", "ce_levels": "Judge levels (the official level is not changed)",
         "ce_ok": "VERIFIED: two judges from two different model families answered the same evidence. Agreement does not make a verdict true; every disagreement needs a human.",
         "ce_not": "NOT DOUBLE-VERIFIED", "ce_why": "Reason", "ce_cols": "| # | judge A | judge B | result |",
+        "ag": "Answer gate (the reasoning of the verdicts, checked against the stored sources)",
+        "ag_line": "{sentences} sentences checked, {factual} factual. Supported by a passage: {sup}. Single source: {single}. Unsupported: {uns} ({how}). Contested: {con}. Non-factual: {non}.",
+        "ag_marked": "marked in place", "ag_removed": "removed", "ag_none": "none", "ag_first": "First failing gate",
+        "ag_unbacked": "Verdicts with no sentence that survived the gate (the verdict stands on nothing the gate could check)",
+        "ag_sources": "Sources cited by the gated sentences", "ag_cols": "| id | address | fetched | text came from |",
+        "ag_judges": "Judges",
     },
     "pl": {
         "title": "Raport SMBF", "meme": "Skala memowa z\u0142o\u017cona z nazwanych cz\u0119\u015bci, a nie werdykt.",
@@ -64,6 +70,12 @@ T = {
         "ce": "Krzy\u017cowe przes\u0142uchanie (dwie rodziny modeli)", "ce_judges": "S\u0119dziowie", "ce_levels": "Poziomy s\u0119dzi\u00f3w (oficjalny poziom si\u0119 nie zmienia)",
         "ce_ok": "VERIFIED: dwaj s\u0119dziowie z dw\u00f3ch r\u00f3\u017cnych rodzin modeli ocenili te same dowody. Zgoda nie czyni werdyktu prawdziwym; ka\u017cda r\u00f3\u017cnica wymaga cz\u0142owieka.",
         "ce_not": "BEZ PODW\u00d3JNEJ WERYFIKACJI", "ce_why": "Pow\u00f3d", "ce_cols": "| # | s\u0119dzia A | s\u0119dzia B | wynik |",
+        "ag": "Bramka odpowiedzi (uzasadnienia werdykt\u00f3w sprawdzone z zapisanymi \u017ar\u00f3d\u0142ami)",
+        "ag_line": "Sprawdzono zda\u0144: {sentences}, w tym faktograficznych: {factual}. Poparte fragmentem \u017ar\u00f3d\u0142a: {sup}. Jedno \u017ar\u00f3d\u0142o: {single}. Niepoparte: {uns} ({how}). Sporne: {con}. Nie-faktograficzne: {non}.",
+        "ag_marked": "oznaczone na miejscu", "ag_removed": "usuni\u0119te", "ag_none": "brak", "ag_first": "Pierwsza nieprzej\u015bta bramka",
+        "ag_unbacked": "Werdykty bez zdania, kt\u00f3re przesz\u0142o bramk\u0119 (werdykt nie opiera si\u0119 na niczym, co bramka mog\u0142a sprawdzi\u0107)",
+        "ag_sources": "\u0179r\u00f3d\u0142a cytowane przez zdania poddane bramce", "ag_cols": "| id | adres | pobrano | sk\u0105d tekst |",
+        "ag_judges": "S\u0119dziowie",
     },
 }
 TYPE_PL = {"FACT": "FAKT", "OPINION": "OPINIA", "PREDICTION": "PROGNOZA", "SATIRE": "SATYRA", "QUESTION": "PYTANIE"}
@@ -141,6 +153,31 @@ def _teardown(vt: dict, t: dict) -> list:
     return L
 
 
+def _answer_gate(ag: dict, t: dict) -> list:
+    """The header of the answer gate with its counts per label; every dynamic string goes through smbf_md."""
+    h, lb = ag["header"], ag["header"]["labels"]
+    how = t["ag_removed"] if ag.get("mode") == "remove" else t["ag_marked"]
+    L = [f"## {t['ag']}", "",
+         t["ag_line"].format(sentences=int(h["sentences"]), factual=int(h["factual"]), sup=lb["SUPPORTED-BY-SPAN"], single=lb["SINGLE-SOURCE"],
+                             uns=lb["UNSUPPORTED"], how=how, con=lb["CONTESTED"], non=lb["NON-FACTUAL"]), ""]
+    first = ", ".join(f"{_cell(g)} {int(n)}" for g, n in (h.get("first_failing_gate") or {}).items() if n)
+    if first:
+        L += [f"{t['ag_first']}: {first}.", ""]
+    ent = _cell(h.get("entailment"))
+    note = _cell((ag.get("judges") or {}).get("note") or "") if (ag.get("judges") or {}).get("mode") != "none" else ""
+    L += [(ent[:1].upper() + ent[1:]).rstrip(".") + "." + (f" {note}" if note else ""), ""]
+    if ag.get("unbacked_verdicts"):
+        L += [f"**{t['ag_unbacked']}:** " + ", ".join(_cell(x) for x in ag["unbacked_verdicts"]), ""]
+    L += [f"_{_cell(h.get('notice'))}_", ""]
+    srcs = ag.get("sources") or []
+    if srcs:
+        L += [f"{t['ag_sources']}:", "", t["ag_cols"], "|---|---|---|---|"]
+        for s in srcs:
+            L.append(f"| {_cell(s.get('id'))} | {_url(s.get('url'))} | {_cell(s.get('fetched_at') or '-')} | {_cell(s.get('origin') or '-')} |")
+        L.append("")
+    return L
+
+
 def render(report: dict, lang: str = "en") -> str:
     errs = validate(report)
     if errs:
@@ -198,6 +235,9 @@ def render(report: dict, lang: str = "en") -> str:
             L.append("")
     else:
         L += [t["none"], ""]
+
+    if report.get("answer_gate"):
+        L += _answer_gate(report["answer_gate"], t)
 
     ce = report.get("cross_exam")
     if ce:

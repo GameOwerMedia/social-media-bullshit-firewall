@@ -17,6 +17,14 @@ the report schema, the BULLSHIT LEVEL (0-999) and the rendered report.
                 [--online] [--judge-a F --family-a M] [--judge-b F --family-b M] [--judge-pack] [--out DIR] [--json] [--lang en|pl]
                                               (INFLUENCER RATING 0-100 of a PUBLIC account; evidence, not a verdict; offline unless --online)
   smbf.py media <file> [--frames] [--ocr] [--speech]      (exiftool, c2patool, ffmpeg, rapidocr, faster-whisper; all optional)
+  smbf.py research init|plan|results|search|fetch|add-text|tag|read|evidence|gaps|stop|next-round|status --run DIR ...
+                                              (deep research: you plan, search and read; the engine stores, checks quotes, finds copies, counts gaps)
+  smbf.py gate --run DIR (--report note.md | --report-json report.json) [--strict] [--out F] [--judge-pack | --judge-a F --family-a M [--judge-b F --family-b M]]
+                                              (answer gate: unsupported sentences are marked, or removed with --strict; the counts go in the report)
+  smbf.py handle check --name N --site ID [--site ID]... --purpose P --acknowledge-opt-in | sites | doctor
+                                              (does ONE exact account name exist on named public sites; evidence for one claim, never a people search)
+  smbf.py read web|feed|github|youtube|wikipedia|wikidata|archive|mastodon|bluesky|hackernews|doi|sources ...
+                                              (public content as text inside delimited untrusted blocks; no login, cookies or keys)
   smbf.py claims --text T | --file F [--satire]
   smbf.py signals --text T | --file F [--posts posts.json] [--account account.json] [--media-meta meta.json]
   smbf.py domains <domain-or-url>...
@@ -50,18 +58,24 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import smbf_answer as AN  # noqa: E402
 import smbf_claims as C  # noqa: E402
 import smbf_crossexam as X  # noqa: E402
 import smbf_domains as D  # noqa: E402
 import smbf_handles as H  # noqa: E402
 import smbf_ingest as I  # noqa: E402
+import smbf_gate as GT  # noqa: E402
 import smbf_media as ME  # noqa: E402
+import smbf_namecheck as NC  # noqa: E402
+import smbf_reach as RC  # noqa: E402
 import smbf_rating as RT  # noqa: E402
+import smbf_research as RS  # noqa: E402
 import smbf_render as R  # noqa: E402
 import smbf_schema as S  # noqa: E402
 import smbf_score as L  # noqa: E402
 import smbf_signals as G  # noqa: E402
 import smbf_stealth as ST  # noqa: E402
+import smbf_store as SB  # noqa: E402
 import smbf_teardown as TD  # noqa: E402
 import smbf_verify as V  # noqa: E402
 
@@ -423,6 +437,60 @@ def cmd_cross_exam(a):
     return 0
 
 
+def _read_json_file(path, what):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise GT.GateError(f"cannot read {what} {path}: {e if isinstance(e, ValueError) else e.strerror}") from None
+
+
+def cmd_gate(a):
+    """The answer gate: a finished note (Markdown) or the rationales of a report.json against a research run folder."""
+    try:
+        store = SB.RunStore.open(a.run)
+        report = _read_json_file(a.report_json, "the report") if a.report_json else None
+        if report is not None:
+            errs = S.validate(report)
+            if errs:
+                raise GT.GateError("invalid report: " + "; ".join(errs[:5]))
+        text = None if a.report_json else GT._read_text_file(a.report, GT.MAX_REPORT_CHARS)
+        if a.judge_pack:
+            pack = AN.judge_pack(store, report, a.lang) if report is not None else AN.pack_from_items(GT.judge_pack(store, text, lang=a.lang))
+            _print_json(pack)
+            return 0
+        verdicts, judges = (_read_json_file(a.verdicts, "the verdicts file"), {"judges": 0, "mode": "file", "note": "verdicts from a file"}) if a.verdicts else ({}, None)
+        if a.judge_a or a.judge_b:
+            verdicts, judges = AN.judge_verdicts(_read_json_file(a.judge_a, "judge A") if a.judge_a else None, a.family_a,
+                                                 _read_json_file(a.judge_b, "judge B") if a.judge_b else None, a.family_b)
+        if report is not None:
+            new, out = AN.gate_report(report, store, a.strict, a.lang, verdicts or None, judges, a.fresh_policy)
+            errs = S.validate(new)
+            if errs:
+                raise GT.GateError("the gated report did not validate: " + "; ".join(errs[:5]))
+            if a.out:
+                Path(a.out).write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            else:
+                _print_json(new)
+            h = out["header"]
+        else:
+            out = GT.run_gate(store, text, "remove" if a.strict else "mark", False, a.fresh_policy, GT.MIN_OVERLAP, a.lang, verdicts or None)
+            if judges:
+                out["header"]["judges"] = judges
+            if a.out_report:
+                Path(a.out_report).write_text(out["gated_report"], encoding="utf-8")
+            _print_json(out)
+            h = out["header"]
+        print(f"answer gate: {h['sentences']} sentences, {h['labels']['UNSUPPORTED']} unsupported "
+              f"({'removed' if a.strict else 'marked'}), {h['labels']['SINGLE-SOURCE']} single-source; {h['entailment']}", file=sys.stderr)
+        return 1 if a.fail_on_unsupported and h["labels"]["UNSUPPORTED"] else 0
+    except (GT.GateError, SB.StoreError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"error: {e.strerror or e}", file=sys.stderr)
+        return 2
+
+
 def cmd_media(a):
     if not Path(a.file).exists():
         print(f"no such file: {a.file}", file=sys.stderr)
@@ -530,6 +598,10 @@ def doctor_report(require=()) -> dict:
         "stealth": {"default": "off", "available": ok, "worker_python": py if ok else None, "reason": None if ok else py,
                     "note": "opt-in only (--stealth or SMBF_STEALTH=1); never passes a login, paywall or CAPTCHA"},
         "python_extras": extras,
+        "research": {"default_search": "results the host agent passes in (its own web search tool)", "self_hosted_search":
+                     {"variable": RS.ENV_SEARXNG, "configured": bool(os.environ.get(RS.ENV_SEARXNG))}},
+        "handle_check": {k: v for k, v in NC.doctor().items() if k in ("ok", "rules_version", "rules_sha256", "counts", "warnings")},
+        "readers": {k: v["state"] for k, v in RC.READERS.items()},
         "cross_exam": X.env_status(),
         "stealth_default": False,
         "note": "A poster's IP address is not public; SMBF does not try to obtain it. Exit code 1 when a required thing is missing "
@@ -624,6 +696,30 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--site", action="append")
     s.add_argument("--top-sites", dest="top_sites", type=int, default=100)
     s.set_defaults(fn=cmd_handles)
+    s = sub.add_parser("research", help="deep research: plan, results, fetch, read, evidence, gaps, status (the engine does the mechanical part; you plan and read). See: smbf.py research --help")
+    s.add_argument("rest", nargs=argparse.REMAINDER)
+    s = sub.add_parser("gate", help="answer gate: every factual sentence of a finished note, or of the rationales in a report.json, must rest on a stored passage; failures are marked UNSUPPORTED (or removed with --strict)")
+    s.add_argument("--run", required=True, help="the research run folder the citations [S#:e#] point into")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--report", help="a finished note: Markdown or plain text with [S#:e#] citation ids")
+    g.add_argument("--report-json", dest="report_json", help="a report.json: the rationales of its researched FACT claims are gated and the answer_gate block is added")
+    s.add_argument("--strict", action="store_true", help="remove the sentences that fail (default: mark them in place)")
+    s.add_argument("--lang", choices=("auto", "en", "pl"), default="auto")
+    s.add_argument("--fresh-policy", dest="fresh_policy", choices=("label", "fail"), default="label")
+    s.add_argument("--judge-pack", dest="judge_pack", action="store_true", help="print the sentences and passages a judge reads for the entailment check, then stop")
+    s.add_argument("--verdicts", help='saved judge verdicts per sentence id: {"s3": {"g8": "SUPPORTED", "g9": ["PARTIAL", "NOT"]}}')
+    s.add_argument("--judge-a", dest="judge_a", help='saved answer of judge A: {"s3": "SUPPORTED"|"PARTIAL"|"NOT"}')
+    s.add_argument("--family-a", dest="family_a")
+    s.add_argument("--judge-b", dest="judge_b")
+    s.add_argument("--family-b", dest="family_b")
+    s.add_argument("--out", help="with --report-json: write the gated report here (default: print it)")
+    s.add_argument("--out-report", dest="out_report", help="with --report: write the gated note here")
+    s.add_argument("--fail-on-unsupported", dest="fail_on_unsupported", action="store_true", help="exit 1 when a sentence was UNSUPPORTED")
+    s.set_defaults(fn=cmd_gate)
+    s = sub.add_parser("handle", help="does ONE exact account name exist on named public sites? Evidence for one public claim, never a people search: needs --acknowledge-opt-in and a purpose. See: smbf.py handle --help")
+    s.add_argument("rest", nargs=argparse.REMAINDER)
+    s = sub.add_parser("read", help="read public content as text: a web page, a feed, GitHub, YouTube, Wikipedia, Wikidata, the Internet Archive, Mastodon, Bluesky, Hacker News, a DOI. See: smbf.py read --help")
+    s.add_argument("rest", nargs=argparse.REMAINDER)
     s = sub.add_parser("verify")
     s.add_argument("--spec", required=True)
     s.set_defaults(fn=cmd_verify)
@@ -687,12 +783,18 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
+PASSTHROUGH = {"research": RS.main, "handle": NC.main, "read": RC.main}
+
+
 def main(argv=None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in PASSTHROUGH:  # these three keep their own command line (and --help); one fetcher, the repository's
+        return PASSTHROUGH[argv[0]](argv[1:])
     a = parser().parse_args(argv)
     return a.fn(a)
 

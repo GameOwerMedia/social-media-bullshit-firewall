@@ -1,4 +1,4 @@
-"""Offline tests for smbf_store, smbf_research and smbf_gate. Run: python -m unittest discover -s tests -v
+"""Offline tests for smbf_store, smbf_research and smbf_gate. Run: python -m unittest discover -s tests/research -v (or: python -m pytest tests/research)
 
 No network: every fetch goes through a dictionary lookup or a callable that raises. All people, outlets and
 companies in the fixtures are invented (reserved domains, made-up names).
