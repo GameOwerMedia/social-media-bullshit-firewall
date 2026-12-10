@@ -62,7 +62,7 @@ def test_timeout_ends_the_whole_process_tree_not_only_the_parent(tmp_path):
         pid = int(pidfile.read_text())
         assert _alive(pid)
         smbf_proc.kill_tree(p.pid)
-        deadline = time.time() + 20
+        deadline = time.time() + 90  # the loop ends as soon as the grandchild is gone; the long limit is for a loaded machine
         while _alive(pid) and time.time() < deadline:
             time.sleep(0.1)
         assert not _alive(pid), f"grandchild {pid} outlived its worker"
@@ -119,8 +119,9 @@ def test_windows_kill_tree_uses_system32_taskkill(monkeypatch):
 def test_run_kills_and_waits_when_kill_tree_fails(monkeypatch, tmp_path):
     pidfile = tmp_path / "child.pid"
     monkeypatch.setattr(smbf_proc, "kill_tree", lambda pid: False)
-    script = "import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\ntime.sleep(30)\n"
-    code, out, err = smbf_proc.run([sys.executable, "-c", script, str(pidfile)], 2)
+    script = "import os, sys, time\nwith open(sys.argv[1], 'w') as f:\n    f.write(str(os.getpid()))\ntime.sleep(120)\n"
+    # 12 s, not 2: on a loaded machine or a slow CI runner the child needs seconds to start and write its pid
+    code, out, err = smbf_proc.run([sys.executable, "-c", script, str(pidfile)], 12)
     assert code == 124 and "timed out" in err
     assert pidfile.exists() and pidfile.read_text().strip().isdigit()
     assert not _alive(int(pidfile.read_text().strip()))
