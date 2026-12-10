@@ -171,14 +171,19 @@ sentence and in the passage, so a hidden character inside a name neither hides t
 only when the preferred one is not a real date (`13/05/2024`). A sentence that writes a date in the other order than its
 language uses is marked UNSUPPORTED even when it is right: write `12 March 2024`.
 
+**An `[opinion]`, `[summary]` or `[non-factual]` tag takes a sentence out of the check, except that the tag is ignored when the sentence has a number,
+a date, a year or a time:** such a sentence is checked as a claim and its result says `tag ... ignored`. A proper name alone does not
+override the tag, so a tagged sentence that only names a person or a company is not checked: do not tag a factual claim about a named person.
+
 **`--strict` removes UNSUPPORTED sentences only.** A SINGLE-SOURCE sentence stays in the report with its `[single source]` mark,
 and so does any sentence the gate cannot judge (see the limits below).
 
 Try it offline (about a minute; every file is in [docs/examples/research-demo](docs/examples/research-demo), all names and numbers invented):
 
 ```bash
-SMBF=skills/social-media-bullshit-firewall/scripts/smbf.py
-D=docs/examples/research-demo
+REPO=/path/to/your/clone        # the folder of this repository; then work from an empty scratch folder
+SMBF=$REPO/skills/social-media-bullshit-firewall/scripts/smbf.py
+D=$REPO/docs/examples/research-demo
 python $SMBF research init --run demo-run --question "When did the Harbor Bridge open and how long is it?"
 python $SMBF research plan --run demo-run --plan $D/plan.json
 python $SMBF research results --run demo-run --query "harbor bridge opening date" --subq Q1 --results $D/results.json
@@ -190,7 +195,7 @@ python $SMBF gate --run demo-run --report-json $D/report.json --out demo-report.
 python $SMBF render demo-report.json
 ```
 
-(`--run demo-run` makes the run folder `demo-run/` in the current directory, so run this from an empty scratch folder and use a new name each time; a run folder is never overwritten. With a real page, `research fetch --run demo-run --url <address>`
+(`--run demo-run` makes the run folder `demo-run/` in the current directory, so run this from an empty scratch folder (not from the clone) and use a new name each time; a run folder is never overwritten. With a real page, `research fetch --run demo-run --url <address>`
 replaces `add-text`; text you add yourself is marked `agent-supplied` and proves only that the passage is in what you stored.)
 The first gate command prints a JSON record and writes the note below to `demo-gated.md`:
 
@@ -198,6 +203,7 @@ The first gate command prints a JSON record and writes the note below to `demo-g
 > Answer gate: 3 sentences checked, 2 factual. Supported by span: 0. Single source: 1. Unsupported: 1 (marked). Contested: 0. Non-factual: 1.
 > First failing gate: G5 1, G6 1.
 > Entailment not checked.
+> This gate reduces unsupported sentences and reports how many it removed or marked. It does not prove that the sources are right, that the reasoning between them is sound, or that no contrary evidence exists.
 
 The Harbor Bridge in Marlowe Bay opened on 12 March 2024. [S1:e1] [single source]
 
@@ -419,7 +425,13 @@ page (`OK`).
 | `youtube` | ready when yt-dlp is installed (found by absolute path only: `SMBF_YTDLP` or an absolute `PATH` entry; never installed by SMBF); metadata and the platform's own captions, no transcription |
 | `archive` (Internet Archive availability and capture text) | **unverified live**: on 2026-12-10 it answered once, then returned 503 and an error answer, and a capture read got HTTP 429. Offline tests only. Do not rely on it until you have run it |
 | `reddit` | not available without login: logged-out requests are blocked, so the reader makes no request |
-| third-party reader proxy (`--allow-third-party jina`) | opt-in per call, command line only, offline tests only (not run live): the address you are reading is sent to r.jina.ai, and it is used only for script-only or broken pages, never after a block, a login or a robots refusal |
+| third-party reader proxy: `python $SMBF read --allow-third-party jina web URL --via jina` (the flag may also come after the address) | opt-in per call, command line only: the address you are reading is sent to r.jina.ai, and it is used only for script-only or broken pages, never after a block, a login or a robots refusal. The command was run once on 2026-12-10 against `https://example.com/`: the page was readable directly, so nothing was sent to the third party; the proxy path itself is covered by offline tests only |
+
+`web` reads the one page you name and asks that site's robots.txt first. A robots.txt that cannot be read or answers with an error
+(401, 403, 5xx) is treated as "no rules" and the page itself decides, and a block, login or challenge answer is reported as such;
+RFC 9309 asks a crawler to assume a full disallow after a 5xx, and this reader does not, because it makes one request for one page
+you named and is not a crawler. The third-party proxy receives the address with its query string (checked once on 2026-12-10
+against `https://example.com/?probe=1`: the service reported that exact address as its source).
 
 `web --archive-fallback` reads an Internet Archive capture only when the live page is gone or down, never after a block. Over MCP there is no
 option for the third-party proxy and no way to name a tool location.
@@ -433,7 +445,7 @@ option for the third-party proxy and no way to name a tool location.
 | `research search` | the query, to the SearXNG instance you configured |
 | `research results`, `add-text`, `evidence`, `gaps`, `gate` | nothing: they work on the run folder on your disk |
 | `read` for a platform | the name or address you give, to that platform's public API (GitHub, Wikipedia, Wikidata, Mastodon instance, Bluesky, Hacker News, Crossref, Internet Archive) |
-| `read ... --allow-third-party jina` | the address, to r.jina.ai |
+| `read --allow-third-party jina web URL --via jina` | the address, to r.jina.ai, only for that call and only when you pass both flags |
 | `handle check` | one request per named site: the site gets the name in a URL, from your address, with an honest User-Agent that names the tool |
 | `cross-exam`, `gate --judge-*` | judges that run on your own host agent send nothing; a judge configured in the environment gets the evidence |
 
@@ -503,7 +515,7 @@ python -m pytest -q
 ```
 
 The suite has two groups that come from the research and reach modules and run in the same command: `tests/research` (145 tests: the 117 unittest
-cases of the store, the research engine and the answer gate, plus 28 regression tests for the gaps listed above) and `tests/reach` (684 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher).
+cases of the store, the research engine and the answer gate, plus 28 regression tests for the gaps listed above) and `tests/reach` (704 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher, the User-Agent on the wire).
 `python -m pytest -q tests/research tests/reach` runs just those; `python -m unittest discover -s tests/research` runs the first group
 with unittest. The catch rate above comes from `python tests/research/catch_rate.py`.
 

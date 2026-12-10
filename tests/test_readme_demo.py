@@ -23,7 +23,7 @@ def _run(args, home, cwd):
 
 def test_the_readme_demo_runs_as_written(tmp_path):
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    block = re.search(r"```bash\nSMBF=.*?\n```", readme, re.S).group(0)
+    block = re.search(r"```bash\n(?:REPO=[^\n]*\n)?SMBF=.*?\n```", readme, re.S).group(0)
     cmds = [ln for ln in block.splitlines() if ln.startswith("python $SMBF ")]
     assert len(cmds) == 9, cmds
     for ln in cmds:

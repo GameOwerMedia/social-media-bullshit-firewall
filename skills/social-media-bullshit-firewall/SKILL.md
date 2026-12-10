@@ -118,13 +118,14 @@ against the stored page, counts what is still missing and says when to stop. Ove
 Then judge the claim as before (`verify` counts origins, `quote` checks a quote against a full text).
 In the rationale of every verdict, each factual sentence ends with the ids `[S#:e#]` of the evidence it rests on, one claim per
 sentence, using the numbers, dates and names of the passage. Tag your own opinions and summaries `[opinion]` or `[summary]`; a tag
-never hides a number or a date. These sentences are what step 9 checks.
+is ignored when the sentence has a number, a date, a year or a time (a proper name alone does not override it), so it never hides one. These sentences are what step 9 checks.
 
 Public readers (`smbf.py read <source> ...`; MCP `read_public`): the page, feed, repository, paper or profile behind a post, as text
 in delimited blocks. Sources: `web`, `feed`, `github`, `youtube` (needs yt-dlp installed by the user), `wikipedia`, `wikidata`,
 `archive` (not verified live: do not rely on it), `mastodon`, `activitypub`, `bluesky`, `hackernews`, `doi`. Reddit and every site
 that needs a login answer "not available without login" and make no request. An empty result is not proof that something does not exist.
-`--allow-third-party jina` (command line only) sends the address to a third party to read a script-only page: use it only when the
+`smbf.py read --allow-third-party jina web <url> --via jina` (command line only; the flag belongs to `read` and goes before the reader
+name, and it is also accepted after the address) sends the address to a third party to read a script-only page: use it only when the
 user says yes for that address.
 
 ### 4. Verdict

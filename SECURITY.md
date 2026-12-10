@@ -38,7 +38,7 @@ personal data in a report.
 - **The one-name account check (`handle`)** is refused unless `--acknowledge-opt-in`, one name, a stated purpose and named sites
   are given; it refuses lists, wildcards, e-mail addresses, a second check within a minute and any run where a CI or scheduler
   variable is set; it makes one request per site, stops at the first block, and has no MCP tool.
-- **The third-party reader proxy** (`read web --allow-third-party jina`) is off, is command line only (no MCP argument), and
+- **The third-party reader proxy** (`read --allow-third-party jina web URL --via jina`) is off, is command line only (no MCP argument), and
   sends the address you read to a third party; it is never tried after a block, a login or a robots refusal.
 - **Stealth mode (opt-in).** The impersonation tier checks the address right before each request. The headless-browser tier
   checks every request it makes with a route guard that fails closed (any error aborts the request), but the browser
@@ -98,7 +98,7 @@ WHOIS. A configured judge receives the report evidence. Per new command:
 | `read web` | a GET of the page and of the site's robots.txt |
 | `read github`, `wikipedia`, `wikidata`, `mastodon`, `activitypub`, `bluesky`, `hackernews`, `doi`, `archive` | the name or address you give, to that service's public API, without a login or a key |
 | `read youtube` | yt-dlp, run by absolute path, fetches the metadata (and the platform's own captions when asked) of one public address |
-| `read ... --allow-third-party jina` | the address, to r.jina.ai (opt-in per call, command line only) |
+| `read --allow-third-party jina web URL --via jina` | the address, to r.jina.ai (opt-in per call, command line only) |
 | `handle check` | the name, in a URL, to each named site, one request each, with a User-Agent that names the tool |
 | `gate --judge-*` | nothing, for saved judge answers; a judge configured in the environment gets the cited sentences and passages |
 

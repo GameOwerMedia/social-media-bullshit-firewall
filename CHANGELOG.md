@@ -56,6 +56,26 @@ Fixed
   blocks.
 - The search instance (`SMBF_SEARXNG_URL`) goes through the one guarded fetcher, redirects included. An instance on localhost
   needs `SMBF_SEARXNG_ALLOW_LOCALHOST=1`; one on a home network (a private address) is not supported.
+- Account check (`handle`): a block, challenge or access-denied phrase is looked for in the raw page before a positive marker or an
+  absence signal is applied (the name is no longer cut out of the page first, and the weak phrases apply at any size), so a block
+  page is never EXISTS or NOT_FOUND; a response that was cut never proves absence (UNKNOWN, BODY_TRUNCATED); the names `.` and
+  `..` are refused before any request; the dailymotion rule compares the username instead of accepting any non-empty id.
+- Readers (`read`): a 404 or 410 that is a challenge or login page is reported as such, not as NOT_FOUND; an API reader refuses an
+  answer that came from another host and a response without a final address; a Bluesky 400 is NOT_FOUND only for its own
+  "not found" message and a Mastodon 404 only for its own JSON "Record not found" (any other 404, 410 or 400 is UPSTREAM_BROKEN);
+  a Wayback availability 404 is not "no capture" and a capture must come from web.archive.org; a long page reached through a
+  redirect to a login, consent or home page is no longer a successful read; a DOI with a `.` or `..` segment is refused.
+- One fetcher: a redirect from https to http is refused (the post reader of `check` refuses it too).
+- yt-dlp: a file that is a symlink into the current folder is never run; `--proxy ""` is always passed; the caption track is
+  fetched through the guarded fetcher instead of letting yt-dlp open its own connection; "429" counts as a rate limit only as
+  "HTTP Error 429" or "too many requests", not as part of a video id.
+- `read --allow-third-party jina web URL --via jina` is the documented form; the flag is also accepted after the address.
+  The README research example now runs from a scratch folder as printed.
+
+Tests
+
+- The User-Agent is asserted on the wire for the research engine's page and search fetches, the readers, the account check and
+  the post reader, using the real fetcher with only DNS and the connection replaced.
 
 Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md).
 

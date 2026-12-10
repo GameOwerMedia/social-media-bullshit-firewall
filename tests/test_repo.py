@@ -243,7 +243,7 @@ def test_the_readme_example_files_exist_and_the_demo_note_has_the_documented_out
 def test_both_core_test_sets_are_whole():
     """The research set (unittest cases) and the reach set (pytest) keep their size: a deleted test shows here."""
     import subprocess
-    for folder, want in (("research", 145), ("reach", 686)):
+    for folder, want in (("research", 145), ("reach", 706)):
         out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", f"tests/{folder}"],
                              capture_output=True, text=True, cwd=str(ROOT), timeout=300).stdout
         got = int(re.search(r"(\d+) tests? collected", out).group(1))
