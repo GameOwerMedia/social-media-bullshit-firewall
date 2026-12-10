@@ -1,0 +1,46 @@
+"""The run store: two creators of one folder, a run that has content, and the quote check on lookalike characters. Offline; the
+two-writer test starts real processes."""
+import pytest
+
+import smbf_store as cs
+from research_children import run_children
+
+
+def test_two_processes_creating_one_run_folder_do_not_both_win(tmp_path):
+    root = tmp_path / "shared-run"
+    results = run_children(tmp_path, [("create", root)] * 5)
+    assert sorted(results) == ["exists"] * 4 + ["ok"]
+    st = cs.RunStore.open(root)
+    assert st.meta()["next_ids"] == {"S": 1, "e": 1, "q": 1} and st.evidence() == []
+
+
+def test_creating_over_a_run_that_has_content_keeps_it(tmp_path):
+    st = cs.RunStore.create(tmp_path / "run", "A question?")
+    st.add_query("one", "one", None, 1, results=[])
+    with pytest.raises(cs.StoreError):
+        cs.RunStore.create(tmp_path / "run", "Another?")
+    assert [q["id"] for q in cs.RunStore.open(tmp_path / "run").queries()] == ["q1"]
+    (tmp_path / "empty").mkdir()
+    assert cs.RunStore.create(tmp_path / "empty", "An empty folder is fine?").meta()["next_ids"]["q"] == 1
+
+
+def test_numbers_that_are_not_plain_digits_are_not_folded_into_digits():
+    text = "the dose was 1² milligrams today"
+    assert cs.find_verbatim(text, "the dose was 12 milligrams today") is None
+    assert cs.find_verbatim(text, "the dose was 1² milligrams today") == (0, len(text))
+    assert cs.find_verbatim("a pill of 10₂ grams exactly here", "a pill of 102 grams exactly here") is None
+    assert cs.find_verbatim("room ② of the hall at night", "room 4 of the hall at night") is None
+    assert cs.find_verbatim("a ½ cup of sugar and flour", "a 1⁄2 cup of sugar and flour") is None
+    assert cs.normalize("１２３ and ﬁnance") == "123 and finance"          # fullwidth digits and ligatures still fold
+
+
+def test_a_quote_cannot_start_or_end_inside_a_word_across_an_apostrophe_or_a_hyphen():
+    assert cs.find_verbatim("We don't panic everyone in the room today", "t panic everyone in") is None
+    assert cs.find_verbatim("We don’t panic everyone in the room today", "t panic everyone in") is None
+    assert cs.find_verbatim("We don't panic everyone in the room today", "panic everyone in the") is not None
+    assert cs.find_verbatim("xxxxxxxx infra-structure plan", "xxxxxxxx infra-") is None
+    assert cs.find_verbatim("xxxxxxxx infra-structure plan", "xxxxxxxx infra-structure") is not None
+    assert cs.find_verbatim("He said 'hello there' to everyone", "hello there' to every") is None
+    assert cs.find_verbatim("He said 'hello there' to everyone", "hello there' to everyone") is not None
+    assert cs.find_verbatim("The bridge—opened today and was long", "opened today and was") is not None       # a dash is not a joiner
+    assert cs.find_verbatim("a well-known bridge opened", "well-known bridge opened") is not None
