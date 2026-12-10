@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+import inspect
 import ipaddress
 import json
 import random
@@ -169,12 +170,17 @@ class HttpResponse:
     truncated: bool = False
 
 
-def guarded_get(url: str, timeout: float = 20, max_bytes: int = MAX_RAW_BYTES, max_redirects: int = 5,
-                deadline: float = 60) -> HttpResponse:
+MAX_REDIRECTS = 5
+
+
+def guarded_get(url: str, timeout: float = 20, max_bytes: int = MAX_RAW_BYTES, max_redirects: int = MAX_REDIRECTS,
+                deadline: float = 60, follow_redirects: bool = True) -> HttpResponse:
     """The research engine's default fetcher: the one repository fetcher (smbf_netfetch on the smbf_net guard) with this
     engine's headers. Public http(s) only, every address checked and pinned, every redirect re-checked, no cookies, no
-    proxy, no credentials, body and gzip expansion capped, overall deadline."""
-    get = smbf_netfetch.make_fetcher(timeout=timeout, max_bytes=max_bytes, max_redirects=max_redirects, deadline=deadline)
+    proxy, no credentials, body and gzip expansion capped, overall deadline. With follow_redirects=False a 3xx answer is
+    returned as it is: the research engine walks the chain itself and asks robots.txt before each hop."""
+    get = smbf_netfetch.make_fetcher(timeout=timeout, max_bytes=max_bytes, max_redirects=max_redirects, deadline=deadline,
+                                     follow_redirects=follow_redirects)
     r = get(url.strip(), "GET", {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.2",
                                  "Accept-Language": "en;q=0.8,pl;q=0.8,*;q=0.4"})
     return HttpResponse(r.status, dict(r.headers), r.body, r.url, r.truncated)
@@ -1029,6 +1035,39 @@ class Engine:
         return {"refused": msg, "robots": code, "url": url}
 
     # ---- fetch
+    def _get_page(self, url: str) -> tuple:
+        """(response, refusal, hopwise). A fetcher that takes ``follow_redirects`` (the default one does) is called without it, and
+        the redirect chain is walked here: before each hop the target gets the address checks and the robots.txt gate, and a
+        target that is refused is never requested. Any other callable is called once and may have followed redirects itself
+        (the caller then checks the page it ended on, after the fact). The hop limit and the refusal of an https to http hop
+        are the fetcher's own."""
+        try:
+            takes = "follow_redirects" in inspect.signature(self.http_get).parameters
+        except (TypeError, ValueError):
+            takes = False
+        if not takes:
+            return _coerce_response(self.http_get(url), url), None, False
+        current = url
+        for hop in range(MAX_REDIRECTS + 1):
+            if hop:
+                self._budget_check("fetch", spend="fetches")           # every further request is a fetch
+            resp = _coerce_response(self.http_get(current, follow_redirects=False), current)
+            where = resp.headers.get("location")
+            if not (resp.status in (301, 302, 303, 307, 308) and where):
+                return resp, None, True
+            target = urllib.parse.urljoin(current, where.strip())
+            if urllib.parse.urlsplit(current).scheme == "https" and urllib.parse.urlsplit(target).scheme.lower() == "http":
+                raise FetchRefused("refusing https-to-http redirect downgrade")
+            why = url_problem(target)
+            if why:
+                raise FetchRefused(f"redirect target: {why}")
+            blocked = self._robots_gate(target)
+            if blocked:
+                blocked["refused"] += " (reached through a redirect; it was not requested)"
+                return None, dict(blocked, url=url, final_url=target), True
+            current = target
+        raise FetchError("too many redirects", "TOO_MANY_REDIRECTS")
+
     def fetch(self, url: str, subq: str | None = None, kind: str = "") -> dict:
         """Fetch one URL through http_get, extract, scan, store. Returns {"source": "S3", ...} or
         {"refused"/"failed": reason}. A page already stored under the same canonical URL is not fetched twice."""
@@ -1048,7 +1087,9 @@ class Engine:
         self._budget_check("fetch", spend="fetches")
         t0 = time.monotonic()
         try:
-            resp = _coerce_response(self.http_get(url), url)
+            resp, moved, hopwise = self._get_page(url)
+            if moved:
+                return moved
         except ResearchError:
             raise
         except Exception as exc:  # noqa: BLE001 - any refusal or failure of the injected fetcher is a log entry
@@ -1060,7 +1101,7 @@ class Engine:
         if final_why:
             self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": f"final URL: {final_why}"})
             return {"refused": f"final URL: {final_why}", "url": url}
-        if resp.url and resp.url != url:                        # a redirect led somewhere else: that page has its own robots.txt rules
+        if not hopwise and resp.url and resp.url != url:       # a fetcher that followed a redirect itself: the page it ended on has its own rules
             moved = self._robots_gate(resp.url)
             if moved:
                 moved["refused"] += " (the request was redirected there; the page was discarded)"

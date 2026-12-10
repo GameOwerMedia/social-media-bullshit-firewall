@@ -81,6 +81,92 @@ def test_ignore_robots_does_not_look_at_the_redirect_target_either(tmp_path):
     assert "source" in eng.fetch("https://a.example/go") and not [c for c in net.calls if c.endswith("robots.txt")]
 
 
+class HopSite:
+    """A fake fetcher that takes follow_redirects like the default one: it never follows, it answers a redirect with a 302 and records
+    every URL it was asked for."""
+
+    def __init__(self, robots=None, redirects=None, robots_status=None):
+        self.robots, self.redirects, self.robots_status, self.calls = robots or {}, redirects or {}, robots_status or {}, []
+
+    def __call__(self, url, follow_redirects=True):
+        assert follow_redirects is False or url.endswith("/robots.txt")       # a page is never followed; robots.txt is asked as it always was
+        self.calls.append(url)
+        host = url.split("/")[2]
+        if url.endswith("/robots.txt"):
+            if host in self.robots_status:
+                return {"status": self.robots_status[host], "headers": {}, "url": url, "body": b""}
+            if host in self.robots:
+                return {"status": 200, "headers": {"content-type": "text/plain"}, "url": url, "body": self.robots[host].encode()}
+            return {"status": 404, "headers": {}, "url": url, "body": b""}
+        if url in self.redirects:
+            return {"status": 302, "headers": {"location": self.redirects[url]}, "url": url, "body": b""}
+        return {"status": 200, "headers": {"content-type": "text/html"}, "url": url, "body": page(url)}
+
+
+def test_a_redirect_target_that_robots_disallows_is_never_requested(tmp_path):
+    net = HopSite(robots={"a.example": "User-agent: *\nDisallow: /private\n"}, redirects={"https://a.example/go": "/private/x"})
+    eng, st = engine(tmp_path, net)
+    out = eng.fetch("https://a.example/go")
+    assert out["robots"] == "DISALLOWED_BY_ROBOTS" and out["final_url"] == "https://a.example/private/x" and "not requested" in out["refused"]
+    assert "https://a.example/private/x" not in net.calls and net.calls == ["https://a.example/robots.txt", "https://a.example/go"]
+    assert st.source_ids() == []
+
+
+def test_a_redirect_to_another_host_asks_that_hosts_robots_first_and_never_requests_a_disallowed_page(tmp_path):
+    net = HopSite(robots={"b.example": "User-agent: *\nDisallow: /\n"}, redirects={"https://a.example/go": "https://b.example/secret"})
+    eng, st = engine(tmp_path, net)
+    assert eng.fetch("https://a.example/go")["robots"] == "DISALLOWED_BY_ROBOTS"
+    assert net.calls == ["https://a.example/robots.txt", "https://a.example/go", "https://b.example/robots.txt"]
+    net = HopSite(robots_status={"b.example": 503}, redirects={"https://a.example/go": "https://b.example/page"})
+    eng, st = engine(tmp_path / "unchecked", net)
+    assert eng.fetch("https://a.example/go")["robots"] == "ROBOTS_UNCHECKED" and "https://b.example/page" not in net.calls
+
+
+def test_an_allowed_redirect_chain_is_followed_hop_by_hop_and_stored(tmp_path):
+    net = HopSite(redirects={"https://a.example/1": "https://a.example/2", "https://a.example/2": "https://c.example/3"})
+    eng, st = engine(tmp_path, net)
+    out = eng.fetch("https://a.example/1")
+    assert "source" in out and st.source_meta(out["source"])["final_url"] == "https://c.example/3"
+    assert net.calls == ["https://a.example/robots.txt", "https://a.example/1", "https://a.example/2", "https://c.example/robots.txt",
+                         "https://c.example/3"]
+    assert st.meta()["counters"]["fetches"] == 3
+
+
+def test_a_redirect_to_a_non_public_or_downgraded_address_is_refused_before_the_request(tmp_path):
+    for n, (target, why) in enumerate([("https://127.0.0.1/admin", "non-public"), ("http://a.example/plain", "downgrade"),
+                                       ("https://10.0.0.5/x", "non-public")]):
+        net = HopSite(redirects={"https://a.example/go": target})
+        eng, st = engine(tmp_path / str(n), net)
+        out = eng.fetch("https://a.example/go")
+        assert "refused" in out and why in out["refused"] and target not in net.calls, (target, out)
+
+
+def test_a_redirect_chain_stops_at_the_hop_limit(tmp_path):
+    net = HopSite(redirects={f"https://a.example/{i}": f"https://a.example/{i + 1}" for i in range(20)})
+    eng, st = engine(tmp_path, net)
+    out = eng.fetch("https://a.example/0")
+    assert "too many redirects" in out["failed"] and len([c for c in net.calls if not c.endswith("robots.txt")]) == cr.MAX_REDIRECTS + 1
+
+
+def test_ignore_robots_still_walks_the_chain_hop_by_hop(tmp_path):
+    net = HopSite(robots={"b.example": "User-agent: *\nDisallow: /\n"}, redirects={"https://a.example/go": "https://b.example/secret"})
+    eng, st = engine(tmp_path, net)
+    eng.ignore_robots = True
+    assert "source" in eng.fetch("https://a.example/go") and net.calls == ["https://a.example/go", "https://b.example/secret"]
+
+
+def test_the_default_fetcher_can_be_told_not_to_follow(monkeypatch):
+    seen = {}
+
+    def fake_make(**kw):
+        seen.update(kw)
+        return lambda url, method, headers: type("R", (), {"status": 302, "headers": {"location": "/x"}, "body": b"", "url": url, "truncated": False})()
+    monkeypatch.setattr(cr.smbf_netfetch, "make_fetcher", fake_make)
+    assert cr.guarded_get("https://a.example/go", follow_redirects=False).status == 302 and seen["follow_redirects"] is False
+    cr.guarded_get("https://a.example/go")
+    assert seen["follow_redirects"] is True
+
+
 # ---- two writers of one run folder
 
 
