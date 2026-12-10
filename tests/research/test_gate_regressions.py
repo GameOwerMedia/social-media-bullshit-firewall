@@ -284,7 +284,8 @@ class GateRegressionTests(unittest.TestCase):
                     f"<html><body><p>{PAD * 2} Acme reported 10 million dollars in 2024.</p></body></html>"
                 ),
             }
-            eng.http_get = lambda u: {"status": 200, "headers": {"content-type": "text/html"}, "url": u, "body": pages[u].encode()}
+            eng.http_get = lambda u: ({"status": 404, "headers": {}, "url": u, "body": b""} if u.endswith("/robots.txt") else
+                                      {"status": 200, "headers": {"content-type": "text/html"}, "url": u, "body": pages[u].encode()})
             s1 = eng.fetch("https://reuters.example/story", kind="primary")["source"]
             s2 = eng.fetch("https://copycat.example/post")["source"]
             s3 = eng.fetch("https://syndicate.example/repost")["source"]

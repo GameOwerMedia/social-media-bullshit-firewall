@@ -52,6 +52,7 @@ if _HERE not in sys.path:          # lets "python -I smbf_gate.py" find its sibl
 
 import smbf_net
 import smbf_netfetch
+import smbf_robots
 import smbf_store
 from smbf_netfetch import FetchError, Refused as FetchRefused  # one fetcher, one set of error types
 from smbf_store import MAX_RAW_BYTES, MAX_SPAN_CHARS, MAX_TEXT_CHARS, RunStore, StoreError
@@ -842,11 +843,13 @@ class Engine:
     """A run plus the two injected callables. Methods raise ResearchError / BudgetExceeded / StoreError
     with messages meant for the user; the command line turns them into clean one-line errors."""
 
-    def __init__(self, store: RunStore, http_get=None, search=None, clock=time.time):
+    def __init__(self, store: RunStore, http_get=None, search=None, clock=time.time, ignore_robots: bool = False):
         self.store = store
         self.http_get = http_get
         self.search = search
         self.clock = clock
+        self.ignore_robots = bool(ignore_robots)   # command line only (research fetch --ignore-robots); the MCP server never sets it
+        self._robots: dict[str, tuple[str, str]] = {}
 
     # ---- budgets and stop
     def _budget_check(self, kind: str) -> dict:
@@ -947,6 +950,39 @@ class Engine:
         if not any(s["id"] == subq for s in self.store.plan()["subquestions"]):
             raise ResearchError(f"unknown sub-question {subq!r}: write the plan first")
 
+    # ---- robots.txt (the one policy of smbf_robots: 4xx = no rules, 5xx or unreachable = not fetched, a long file read as far as it goes)
+    def _robots_verdict(self, url: str) -> tuple[str, str]:
+        host = urllib.parse.urlsplit(url).netloc.lower()
+        if host in self._robots:
+            return self._robots[host]
+        robots = smbf_robots.robots_url(url)
+        status, text, cut = None, None, False
+        try:
+            resp = _coerce_response(self.http_get(robots), robots)
+            if urllib.parse.urlsplit(resp.url or robots).netloc.lower() == host:     # an answer from another host is no answer
+                status = resp.status
+                cut = resp.truncated or len(resp.body) > smbf_robots.READ_LIMIT
+                text = decode_body(resp.body[:smbf_robots.READ_LIMIT], resp.headers.get("content-type", ""))
+        except Exception as exc:  # noqa: BLE001 - the injected fetcher may raise anything
+            if isinstance(exc, FetchRefused):
+                out = ("REFUSED", f"robots.txt of {host}: {exc}; the page was not fetched")
+                self._robots[host] = out
+                return out
+        verdict, msg = smbf_robots.judge(status, text, cut, url, "smbf-research")
+        self._robots[host] = (verdict, msg)
+        return verdict, msg
+
+    def _robots_gate(self, url: str) -> dict | None:
+        if self.ignore_robots:
+            return None
+        verdict, msg = self._robots_verdict(url)
+        if verdict in (smbf_robots.ALLOWED,):
+            return None
+        code = {"REFUSED": "REFUSED_BY_GUARD", smbf_robots.DISALLOWED: "DISALLOWED_BY_ROBOTS",
+                smbf_robots.UNCHECKED: "ROBOTS_UNCHECKED"}[verdict]
+        self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": msg})
+        return {"refused": msg, "robots": code, "url": url}
+
     # ---- fetch
     def fetch(self, url: str, subq: str | None = None, kind: str = "") -> dict:
         """Fetch one URL through http_get, extract, scan, store. Returns {"source": "S3", ...} or
@@ -961,6 +997,9 @@ class Engine:
         for sid in self.store.source_ids():
             if self.store.source_meta(sid).get("canonical_url") == canon:
                 return {"source": sid, "duplicate": True}
+        blocked = self._robots_gate(url)
+        if blocked:
+            return blocked
         m = self._budget_check("fetch")
         m["counters"]["fetches"] += 1
         self.store.save_meta(m)
@@ -1313,6 +1352,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=5)
     p.add_argument("--subq")
     p.add_argument("--kind", choices=["primary", "secondary"], default="")
+    p.add_argument("--ignore-robots", action="store_true",
+                   help="do not read or obey robots.txt for this call (command line only; the MCP tools have no such option)")
     p = sub.add_parser("add-text", help="store text the host agent obtained itself (marked agent-supplied)")
     run_arg(p)
     p.add_argument("--url", required=True)
@@ -1389,6 +1430,9 @@ def _dispatch(a, http_get, search, clock) -> int:
     elif a.cmd == "results":
         _emit(eng.run_query(a.query, a.subq, results=_load_json_arg(a.results)))
     elif a.cmd == "fetch":
+        if a.ignore_robots:
+            eng.ignore_robots = True
+            print("NOTE: robots.txt is not read or obeyed for this call (--ignore-robots).", file=sys.stderr)
         out = []
         for u in a.url:
             try:

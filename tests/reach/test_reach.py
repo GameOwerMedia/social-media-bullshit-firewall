@@ -194,7 +194,7 @@ def test_robots_4xx_means_no_rules_and_the_page_is_read(robots_status):
 def test_robots_5xx_means_could_not_check_and_the_page_is_not_fetched(robots_status):
     net = FakeNet().add(ROBOTS, robots_status, "oops").add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
     res = check_envelope(mk(net)[0].web(PAGE))
-    assert res["status"] == "ROBOTS_UNREADABLE" and net.urls() == [ROBOTS]
+    assert res["status"] == "ROBOTS_UNCHECKED" and net.urls() == [ROBOTS]
     assert res["status"] not in ("DISALLOWED_BY_ROBOTS", "NOT_FOUND")
     assert "could not read robots.txt" in res["error"]["message"] and "assumed disallowed" in res["error"]["message"]
     assert "not a statement by the site" in res["error"]["message"] and res["error"]["final"] is True
@@ -204,24 +204,32 @@ def test_robots_unreachable_means_could_not_check_and_the_page_is_not_fetched():
     for exc in (FetchTimeout("slow"), OSError("connection reset")):
         net = FakeNet().add(ROBOTS, exc=exc).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
         res = check_envelope(mk(net)[0].web(PAGE))
-        assert res["status"] in ("ROBOTS_UNREADABLE",), (exc, res["status"])
+        assert res["status"] in ("ROBOTS_UNCHECKED",), (exc, res["status"])
         assert net.urls() == [ROBOTS]
     off_host = FakeNet().add(ROBOTS, 200, "User-agent: *\nAllow: /\n", final_url="https://elsewhere.example/robots.txt").add(PAGE, 200, ARTICLE)
     res = check_envelope(mk(off_host)[0].web(PAGE))
-    assert res["status"] == "ROBOTS_UNREADABLE" and off_host.urls() == [ROBOTS]
+    assert res["status"] == "ROBOTS_UNCHECKED" and off_host.urls() == [ROBOTS]
 
 
-def test_robots_cut_body_is_read_only_as_far_as_it_goes():
-    cut_allow = "User-agent: *\nAllow: /\n" + "# padding\n" * 50
+def test_robots_cut_body_is_read_as_far_as_it_goes():
+    pad = "# padding\n" * 50
+    cut_allow = "User-agent: *\nAllow: /\n" + pad
     net = FakeNet().add(ROBOTS, 200, cut_allow, truncated=True).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
     res = check_envelope(mk(net)[0].web(PAGE))
-    assert res["status"] == "ROBOTS_UNREADABLE" and net.urls() == [ROBOTS] and "longer than the read limit" in res["error"]["message"]
-    cut_disallow = "User-agent: *\nDisallow: /harbour\n" + "# padding\n" * 50
+    assert res["status"] == "OK" and net.urls() == [ROBOTS, PAGE] and any("longer than the read limit" in n for n in res["notes"])
+    cut_disallow = "User-agent: *\nDisallow: /harbour\n" + pad
     net = FakeNet().add(ROBOTS, 200, cut_disallow, truncated=True).add(PAGE, 200, ARTICLE)
     assert check_envelope(mk(net)[0].web(PAGE))["status"] == "DISALLOWED_BY_ROBOTS" and net.urls() == [ROBOTS]
-    # a rule cut in the middle is dropped, never read as a shorter rule
-    net = FakeNet().add(ROBOTS, 200, "User-agent: *\nDisallow: /harb", truncated=True).add(PAGE, 200, ARTICLE)
-    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "ROBOTS_UNREADABLE"
+    # a rule cut in the middle of a line is dropped, never read as a shorter rule
+    net = FakeNet().add(ROBOTS, 200, "User-agent: *\nDisallow: /harb", truncated=True).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
+    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "OK"
+    net = FakeNet().add(ROBOTS, 200, "User-agent: *\nDisallow: /harbour\nDisallow: /pri", truncated=True).add(PAGE, 200, ARTICLE)
+    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "DISALLOWED_BY_ROBOTS"
+
+
+def test_the_robots_read_limit_is_at_least_500_kib():
+    import smbf_robots
+    assert smbf_robots.READ_LIMIT >= 512_000
 
 
 def test_robots_rate_limit_and_guard_refusal_stay_final():
@@ -232,7 +240,7 @@ def test_robots_rate_limit_and_guard_refusal_stay_final():
 def test_feed_robots_5xx_is_could_not_check():
     net = FakeNet().add(ROBOTS, 503, "").add(FEED, 200, fx_bytes("feed_rss.xml"))
     res = check_envelope(mk(net)[0].feed(FEED))
-    assert res["status"] == "ROBOTS_UNREADABLE" and net.urls() == [ROBOTS]
+    assert res["status"] == "ROBOTS_UNCHECKED" and net.urls() == [ROBOTS]
 
 
 def test_ignore_robots_skips_the_check_and_says_so():

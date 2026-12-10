@@ -33,7 +33,7 @@ package-dir = { "" = "skills/social-media-bullshit-firewall/scripts" }
 py-modules = ["smbf", "smbf_schema", "smbf_score", "smbf_claims", "smbf_signals", "smbf_verify", "smbf_ingest",
               "smbf_domains", "smbf_handles", "smbf_crossexam", "smbf_render", "smbf_md", "smbf_mcp",
               "smbf_proc", "smbf_net", "smbf_clipguard", "smbf_tools", "smbf_stealth", "smbf_media", "smbf_teardown", "smbf_teardown_worker", "smbf_rating",
-              "smbf_store", "smbf_research", "smbf_gate", "smbf_answer", "smbf_netfetch", "smbf_namecheck", "smbf_reach"]
+              "smbf_store", "smbf_research", "smbf_gate", "smbf_answer", "smbf_netfetch", "smbf_namecheck", "smbf_reach", "smbf_robots"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

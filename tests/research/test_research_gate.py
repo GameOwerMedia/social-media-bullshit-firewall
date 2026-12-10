@@ -602,7 +602,7 @@ class FetchTests(unittest.TestCase):
     def test_bad_response_shape(self):
         tmp, st, eng, _ = mini_run({})
         with tmp:
-            eng.http_get = lambda u: "not a response"
+            eng.http_get = lambda u: {"status": 404, "headers": {}, "url": u, "body": b""} if u.endswith("/robots.txt") else "not a response"
             with self.assertRaises(cr.ResearchError):
                 eng.fetch("https://h.example/a")
 

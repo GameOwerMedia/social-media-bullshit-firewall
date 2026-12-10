@@ -40,6 +40,11 @@ import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
+_HERE = str(Path(__file__).resolve().parent)         # this folder first, so the shared robots policy loads under python -I too
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import smbf_robots  # noqa: E402
+
 __version__ = "0.1.0"
 TOOL_NAME = "smbf-reach"                 # a repo that vendors this file sets its own tool name here
 USER_AGENT = (f"{TOOL_NAME}/{__version__} (read-only reader of public pages and public APIs; "
@@ -61,13 +66,13 @@ TIMEOUT = "TIMEOUT"
 TOOL_MISSING = "TOOL_MISSING"
 REFUSED_BY_GUARD = "REFUSED_BY_GUARD"
 DISALLOWED_BY_ROBOTS = "DISALLOWED_BY_ROBOTS"
-ROBOTS_UNREADABLE = "ROBOTS_UNREADABLE"          # robots.txt could not be read (5xx, unreachable, cut): the page is not fetched
+ROBOTS_UNCHECKED = "ROBOTS_UNCHECKED"            # robots.txt could not be read (5xx, unreachable): the page is not fetched
 OPT_IN_REQUIRED = "OPT_IN_REQUIRED"
 STATUSES = (OK, BAD_INPUT, NOT_FOUND, RATE_LIMITED, PLATFORM_BLOCKED, LOGIN_REQUIRED, NOT_AVAILABLE_WITHOUT_LOGIN,
-            UNREADABLE, UPSTREAM_BROKEN, TIMEOUT, TOOL_MISSING, REFUSED_BY_GUARD, DISALLOWED_BY_ROBOTS, ROBOTS_UNREADABLE, OPT_IN_REQUIRED)
+            UNREADABLE, UPSTREAM_BROKEN, TIMEOUT, TOOL_MISSING, REFUSED_BY_GUARD, DISALLOWED_BY_ROBOTS, ROBOTS_UNCHECKED, OPT_IN_REQUIRED)
 # a final status stops the chain: no other backend is tried, because another route would only be a way around it
 FINAL = {BAD_INPUT, LOGIN_REQUIRED, PLATFORM_BLOCKED, NOT_AVAILABLE_WITHOUT_LOGIN, REFUSED_BY_GUARD,
-         DISALLOWED_BY_ROBOTS, ROBOTS_UNREADABLE, OPT_IN_REQUIRED, RATE_LIMITED}
+         DISALLOWED_BY_ROBOTS, ROBOTS_UNCHECKED, OPT_IN_REQUIRED, RATE_LIMITED}
 
 # --- limits -----------------------------------------------------------------------------------------
 MAX_BODY = 3_000_000
@@ -625,49 +630,36 @@ class Reach:
 
     # ---- generic web page ---------------------------------------------------------------------
     def _robots_allows(self, run: _Run, url: str) -> bool:
-        """One robots.txt policy (RFC 9309): an answer in the 4xx range means the site has no rules; a 5xx answer, an
-        unreachable file, an off-host redirect or a file longer than the read limit means the rules are unknown, so the
-        page is NOT fetched and the call says it could not check (never "the site disallows", never NOT_FOUND). A refusal by the
-        address guard and a rate limit stay final as they are. ``ignore_robots`` (command line only) skips the check."""
+        """One robots.txt policy for every reader (smbf_robots, RFC 9309): a 4xx answer means no rules; a 5xx answer, an
+        unreachable file or an off-host redirect means the rules are unknown, so the page is NOT fetched and the call says it
+        could not check (never "the site disallows", never NOT_FOUND); a file longer than the read limit is read as far as it
+        goes. A refusal by the address guard and a rate limit stay final. ``ignore_robots`` (command line only) skips it."""
         if self.ignore_robots:
             run.notes.append("robots.txt was not consulted: --ignore-robots was given for this call")
             return True
-        p = urllib.parse.urlsplit(url)
-        robots = f"{p.scheme}://{p.netloc}/robots.txt"
-        resp = self._get(run, robots, backend="robots", limit=500_000, accept_404=True)
+        robots = smbf_robots.robots_url(url)
+        resp = self._get(run, robots, backend="robots", limit=smbf_robots.READ_LIMIT, accept_404=True)
         if resp is None:
             if run.status in (REFUSED_BY_GUARD, RATE_LIMITED):
                 return False                       # a refusal is never read as "allowed"
             seen = run.attempts[-1].get("http_status") if run.attempts else None
-            if isinstance(seen, int) and 400 <= seen < 500 and seen != 429:
+            usable = seen if isinstance(seen, int) and seen >= 400 else None      # a 200 here means an off-host redirect
+            verdict, msg = smbf_robots.judge(usable, None, False, url, TOOL_NAME)
+            if verdict == smbf_robots.ALLOWED:
                 run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
-                run.notes.append(f"robots.txt answered HTTP {seen}: no rules, the page fetch decided")
+                run.notes.append(msg)
                 return True
-            why = f"HTTP {seen}" if isinstance(seen, int) and seen != 200 else "no usable answer"
-            run.fail(ROBOTS_UNREADABLE, f"could not read robots.txt of {p.netloc} ({why}), assumed disallowed; the page was not fetched. "
-                                        "This is not a statement by the site")
+        else:
+            verdict, msg = smbf_robots.judge(resp.status, resp.text(), resp.truncated, url, TOOL_NAME)
+        if verdict == smbf_robots.UNCHECKED:
+            run.fail(ROBOTS_UNCHECKED, msg)
             return False
-        if 400 <= resp.status < 500:
-            return True                            # 404 and 410 (the only 4xx that _get hands back): no rules
-        if not 200 <= resp.status < 300:
-            run.fail(ROBOTS_UNREADABLE, f"could not read robots.txt of {p.netloc} (HTTP {resp.status}), assumed disallowed; the page was not fetched. "
-                                        "This is not a statement by the site")
+        if verdict == smbf_robots.DISALLOWED:
+            run.fail(DISALLOWED_BY_ROBOTS, msg)
             return False
-        rp = urllib.robotparser.RobotFileParser()
-        lines = resp.text().splitlines()
-        if resp.truncated:
-            rp.parse(lines[:-1])                   # the last line may be cut in the middle
-            if not rp.can_fetch(TOOL_NAME, url):
-                run.fail(DISALLOWED_BY_ROBOTS, f"robots.txt of {p.netloc} disallows this path for {TOOL_NAME}; nothing was fetched")
-                return False
-            run.fail(ROBOTS_UNREADABLE, f"robots.txt of {p.netloc} is longer than the read limit, so its rules are not all known: assumed disallowed; "
-                                        "the page was not fetched. This is not a statement by the site")
-            return False
-        rp.parse(lines)
-        if rp.can_fetch(TOOL_NAME, url):
-            return True
-        run.fail(DISALLOWED_BY_ROBOTS, f"robots.txt of {p.netloc} disallows this path for {TOOL_NAME}; nothing was fetched")
-        return False
+        if "longer than the read limit" in msg:
+            run.notes.append(msg)
+        return True
 
     def _read_html(self, run: _Run, resp: _Resp, url: str, *, backend: str, kind: str = "page_text") -> dict | None:
         """Classify a fetched page: readable, blocked, login wall, empty shell. Fills the run on success."""

@@ -161,7 +161,7 @@ def test_a_refusal_keeps_its_type_through_research():
 
 # --- source scans: no second address guard anywhere -------------------------------------------------------------
 
-NEW_MODULES = ("smbf_store", "smbf_research", "smbf_gate", "smbf_namecheck", "smbf_reach")
+NEW_MODULES = ("smbf_store", "smbf_research", "smbf_gate", "smbf_namecheck", "smbf_reach", "smbf_robots")
 
 
 def _calls(path):
