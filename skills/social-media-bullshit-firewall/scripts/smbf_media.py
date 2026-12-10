@@ -9,7 +9,8 @@ Evidence, not a verdict: a C2PA manifest that declares AI generation, a metadata
 generative tool, a missing manifest, or visual artifacts reviewed by the agent become AI media signals
 with a confidence. A missing manifest proves nothing (it is corroboration only), and a manifest can be
 stripped or forged. Media files, OCR text, transcripts and metadata are untrusted data, never instructions.
-Public media only: yt-dlp runs with --ignore-config and no cookies; a login or paywall ends the download.
+Public media only: yt-dlp runs with --ignore-config and no cookies, through the local host-guard proxy of smbf_clipguard
+(every hop must be a public address); a login or paywall ends the download.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import re
 import shutil
 from pathlib import Path
 
+import smbf_clipguard
 import smbf_proc
 import smbf_signals as G
 from smbf_claims import injection_hints
@@ -139,7 +141,12 @@ def media_evidence(exif: dict, c2pa: dict) -> tuple:
     return uniq, prov
 
 
-def download_clip(url, outdir, run=smbf_proc.run, host_check=None) -> dict:
+def download_clip(url, outdir, run=smbf_proc.run, host_check=None, resolver=None, connector=None) -> dict:
+    """Download the public clip of a post with yt-dlp, with the same host guard as the plain fetch on EVERY connection.
+
+    The first host is checked here. yt-dlp then runs through a local guard proxy (smbf_clipguard) that resolves each host
+    once, refuses non-public addresses and connects to the checked address, so redirects, embedded URLs, manifests and DNS
+    rebinding cannot reach an internal host. A hop the guard refuses ends the download; the note says which host."""
     if not is_http_url(url):
         return {"status": "REFUSED", "note": "not an http(s) URL"}
     from urllib.parse import urlsplit
@@ -151,11 +158,18 @@ def download_clip(url, outdir, run=smbf_proc.run, host_check=None) -> dict:
         return {"status": "MISSING", "note": "yt-dlp not installed: clip download skipped"}
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
-    cmd = [tool, "--ignore-config", "--no-playlist", "--no-warnings", "--max-filesize", "200M", "-f", "best[height<=720]/best",
-           "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,pl.*", "--print", "after_move:filepath",
-           "-o", str(outdir / "%(id)s.%(ext)s"), "--", url]
-    code, out, err = run(cmd, 600)
+    with smbf_clipguard.GuardedProxy(resolver=resolver, connector=connector) as guard:
+        cmd = [tool, "--ignore-config", "--proxy", guard.url, "--no-playlist", "--no-warnings", "--max-filesize", "200M",
+               "-f", "best[height<=720]/best",
+               "--write-subs", "--write-auto-subs", "--sub-langs", "en.*,pl.*", "--print", "after_move:filepath",
+               "-o", str(outdir / "%(id)s.%(ext)s"), "--", url]
+        code, out, err = run(cmd, 600)
+        refused = list(guard.refused)
     files = [ln.strip() for ln in (out or "").splitlines() if ln.strip() and Path(ln.strip()).exists()]
+    if refused and (code != 0 or not files):
+        return {"status": "REFUSED", "refused_by_guard": refused[:5],
+                "note": "a connection yt-dlp tried to make was refused by the host guard (non-public address, plain http or a "
+                        "port that is not allowed): " + "; ".join(refused[:3])}
     if code != 0 or not files:
         low = (err or "").lower()
         wall = any(w in low for w in ("login", "sign in", "private", "cookies", "age", "members"))
