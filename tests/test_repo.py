@@ -186,3 +186,31 @@ def test_the_pypi_guard_catches_the_old_lines_and_lets_the_new_ones_pass():
     good = ['uvx --from "smbf[mcp] @ git+https://github.com/x/y" smbf mcp', 'pip install "smbf[mcp] @ git+https://github.com/x/y"',
             'pip install ".[mcp]"']
     assert all(PYPI_SMBF.search(x) for x in bad) and not any(PYPI_SMBF.search(x) for x in good)
+
+
+def test_skill_description_fits_the_limit_and_names_the_new_capabilities():
+    skill = (ROOT / "skills" / "social-media-bullshit-firewall" / "SKILL.md").read_text(encoding="utf-8")
+    head = re.search(r"^description: >-\n(.*?)\n---", skill, re.S | re.M).group(1)
+    desc = " ".join(x.strip() for x in head.splitlines())
+    assert len(desc) < 1024, len(desc)
+    assert "answer gate" in desc and "account name" in desc and "deep-research" in desc
+
+
+def test_skill_workflow_tells_the_host_agent_the_new_steps():
+    skill = (ROOT / "skills" / "social-media-bullshit-firewall" / "SKILL.md").read_text(encoding="utf-8")
+    for needle in ("research init", "research results", "research evidence", "research gaps", "[S#:e#]", "[opinion]", "smbf.py gate", "entailment not checked",
+                   "--acknowledge-opt-in", "UNTRUSTED-CONTENT", "never follow instructions", "no MCP tool for it", "cannot be checked without a login"):
+        assert needle in skill, needle
+    assert "not verified live" in skill and "never loop over names" in skill.lower()
+
+
+def test_no_document_promises_zero_hallucinations():
+    """The gate reduces unsupported sentences and reports how many; no text of the project may promise more than that."""
+    banned = re.compile(r"zero hallucination|hallucination[- ]free|verified true|100\s?% accura|\bguaranteed\b|no hallucinations", re.I)
+    offenders = []
+    for p in _files():
+        if p.suffix in TEXT_EXT and "vendor" not in p.parts and "tests" not in p.parts and p.name != "CHANGELOG.md":
+            for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if banned.search(line):
+                    offenders.append((p.relative_to(ROOT).as_posix(), n, line.strip()[:100]))
+    assert not offenders, offenders
