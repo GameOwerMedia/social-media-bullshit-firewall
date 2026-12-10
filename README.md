@@ -142,7 +142,15 @@ before the report is shown. Nothing in this part calls a model; the engine is pl
 it stores each fetched page with its hash and date, finds syndicated copies and counts them as one source, flags text that
 tries to instruct a model, checks that every passage you quote is verbatim in the stored page, says what is still missing
 and when to stop. A self-hosted SearXNG can answer the queries instead (`SMBF_SEARXNG_URL`); no search-engine results page is
-ever scraped. Fetched pages are read only inside delimited data blocks, never as instructions.
+ever scraped. Fetched pages are read only inside delimited data blocks, never as instructions, and a page title is shown only
+inside such a block.
+
+The search instance goes through the same guarded fetcher as every page: a public address, every redirect checked again. One
+exception, off by default: with `SMBF_SEARXNG_ALLOW_LOCALHOST=1` an instance on `localhost` or a loopback address (a name must
+resolve to loopback addresses only) may be used, and a redirect from it is followed only to a public address. **An instance on a
+home network (a private address such as 192.168.x.x) is not supported, on purpose.** Allowing private ranges would make a
+setting in the environment a way to send requests to any machine on your network, and the guard keeps one rule instead of a
+second exception; run the instance on the same machine, or reach it through a port forwarded to loopback.
 
 **Answer gate.** In the rationale of a verdict every factual sentence ends with the ids `[S#:e#]` of the evidence it rests on.
 The gate checks, per sentence and without a model: the cited passage is in the stored page (and the page still has the hash it had);
@@ -151,6 +159,20 @@ independent sources stand behind it (otherwise it is labelled single source); th
 sentence phrased as current gets the date of its source. A sentence that fails is marked `[UNSUPPORTED G#: reason]` in place
 (`--strict` removes it), the report prints the counts per label as "Answer gate", and verdicts whose rationale has no surviving
 sentence are listed. The gate never changes a verdict.
+
+Details that decide what passes: headings, fenced code, image alt text, very short sentences and sentences that mention "not
+found in the fetched sources" are checked like any other sentence when they carry a number, a date, a name or a citation; a name is
+matched as a whole word (or the same word with a short ending), not by its first letters; a negation must sit on the same word in
+the passage; a bare year is not accepted as a quantity because the passage mentions that year; `1.234` is 1.234 in English and 1234
+in Polish, never both; a figure that cannot be read (`1.234.56`) cannot match; per mille and percent, kelvin and a plain number
+are different things. Format characters (a zero-width space and the like) are removed before anything is compared, in the
+sentence and in the passage, so a hidden character inside a name neither hides the name nor makes another name match.
+**Date order:** English text is read month first (`05/06/2024` is 6 May) and Polish text day first; the other order is accepted
+only when the preferred one is not a real date (`13/05/2024`). A sentence that writes a date in the other order than its
+language uses is marked UNSUPPORTED even when it is right: write `12 March 2024`.
+
+**`--strict` removes UNSUPPORTED sentences only.** A SINGLE-SOURCE sentence stays in the report with its `[single source]` mark,
+and so does any sentence the gate cannot judge (see the limits below).
 
 Try it offline (about a minute; every file is in [docs/examples/research-demo](docs/examples/research-demo), all names and numbers invented):
 
@@ -196,17 +218,18 @@ one and the report says so. This is the same family rule as `cross-exam`.
 
 ### What the gate catches and what it does not (measured)
 
-Output of `python tests/research/catch_rate.py` in this repository (offline, run by me on 2026-12-10):
+Output of `python tests/research/catch_rate.py` in this repository (offline, run by me on 2026-12-10, after the fixes described
+below):
 
 ```text
-Deterministic gates G1-G7 on the offline fixture set: 16 fictional pages, 73 hand-written sentences.
-Rows with the expected label and failing gate: 73 of 73.
+Deterministic gates G1-G7 on the offline fixture set: 30 fictional pages, 92 hand-written sentences.
+Rows with the expected label and failing gate: 92 of 92.
 Good sentences (plain and paraphrased) kept as SUPPORTED-BY-SPAN: 22 of 22 (false alarms: 0).
 Non-factual sentences recognised: 5 of 5.
 
 False, unsupported and known-limit sentences (hand-written):
   category                            rows  removed/marked  single-source  passed
-  number swap                            5               5              0       0
+  number swap                            6               6              0       0
   date shift                             3               3              0       0
   entity swap                            2               2              0       0
   negation flip                          2               2              0       0
@@ -222,18 +245,35 @@ False, unsupported and known-limit sentences (hand-written):
   number only in uncited evidence        1               1              0       0
   known limit: common noun swapped       1               0              0       1
   known limit: invented verb             1               0              1       0
-  all                                   39              34              1       4
-  removed or marked UNSUPPORTED: 87%;  at least flagged (UNSUPPORTED or single-source): 90%
+  edge: name that is a prefix of a longer word     1               1              0       0
+  edge: negation elsewhere in the span     1               1              0       0
+  edge: negation next to a numbered rule     1               1              0       0
+  edge: slash date, day first            1               1              0       0
+  edge: per mille read as percent        1               1              0       0
+  known limit: word cut inside           1               0              1       0
+  edge: dot as thousands separator       1               1              0       0
+  edge: year-shaped quantity             1               1              0       0
+  edge: number that cannot be parsed     1               1              0       0
+  edge: kelvin read as a thousand        1               1              0       0
+  edge: claim in image alt text          1               1              0       0
+  edge: short uncited, a number          1               1              0       0
+  edge: short uncited, a name            1               1              0       0
+  edge: claim in a heading               1               1              0       0
+  edge: after an unclosed code fence     1               1              0       0
+  edge: inside abstention wording        1               1              0       0
+  all                                   56              50              2       4
+  removed or marked UNSUPPORTED: 89%;  at least flagged (UNSUPPORTED or single-source): 93%
 
 Sentences that rest on one origin (syndicated copies, one publisher, one page):
   category                            rows  removed/marked  single-source  passed
   syndicated                             2               0              2       0
   same publisher                         1               0              1       0
-  one page                               1               0              1       0
+  one page                               2               0              2       0
   one page, stale and current            1               0              1       0
   one page, undated and current          1               0              1       0
   one page, Polish                       1               0              1       0
-  all                                    7               0              7       0
+  edge: slash date, month first (English reading)     1               0              1       0
+  all                                    9               0              9       0
   removed or marked UNSUPPORTED: 0%;  at least flagged (UNSUPPORTED or single-source): 100%
   (for these rows 'single-source' is the right answer)
 
@@ -251,13 +291,24 @@ Rows named 'known limit' are wrong sentences that keep every anchor of their spa
 The fixtures, the gate and the mutants share an author: treat these rates as an upper bound, not a promise.
 ```
 
+Rows whose category starts with "edge:" were added for wrong sentence shapes that an earlier version of the gate let through
+(a claim in a heading or after an unclosed code fence, a short uncited sentence with a number, a name that is only the start of a
+longer word, a negation that sits on another word, a year read as a quantity, `1.234` read as 1234, per mille read as percent,
+`300 K` read as 300000, a figure that cannot be parsed, a claim in image alt text). The current version catches them, so they
+raise the rates; they show that those holes are closed, not how the gate does on text its author did not think of. One of those
+rows is a known limit: a word shortened inside (`structure` for `infrastructure`) keeps every number and name, so it stays
+SINGLE-SOURCE; the span that cut the word is refused as evidence in the first place. The row for `05/06/2024` read month first
+is correct under the date-order rule above, and the one read day first is marked.
+
 **Read this as an upper bound.** The fixture pages, the gate and the mutated sentences were all written by the same author, so
 these rates are what the method achieves on cases its author thought of, not an estimate for real reports. The rows named "known
 limit" show what it cannot see: a wrong sentence that keeps every number, date, name and negation of its passage (a swapped verb, an
 invented cause, swapped roles, a swapped ordinary noun). The gate also cannot catch a source that is itself wrong, satirical or
 fabricated but looks primary; evidence that was never fetched; cherry-picking (it sees only the sentences it is given); numbers
 written in words beyond twenty, relative dates, currency conversion or languages other than English and Polish; and injected text
-that no rule matches. It reduces unsupported sentences and reports how many it removed or marked; it does not make a report true.
+that no rule matches. Without the two judges the gate cannot see meaning: an antonym, an invented verb, before and after
+swapped, swapped roles, an invented cause. In an outside trial of 12 such sentences (reported to me, not reproduced here), 8 stayed
+in the report in strict mode, marked SINGLE-SOURCE. It reduces unsupported sentences and reports how many it removed or marked; it does not make a report true.
 The rules were set on the small fixture set, not on real reports.
 
 ## The same name elsewhere (`handle`, opt-in, one name)
@@ -451,8 +502,8 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The suite has two groups that come from the research and reach modules and run in the same command: `tests/research` (117 unittest
-cases: store, research engine, answer gate) and `tests/reach` (684 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher).
+The suite has two groups that come from the research and reach modules and run in the same command: `tests/research` (145 tests: the 117 unittest
+cases of the store, the research engine and the answer gate, plus 28 regression tests for the gaps listed above) and `tests/reach` (684 pytest tests, plus 2 that skip when a tool is not installed: the account-name rules, the readers, the fetcher).
 `python -m pytest -q tests/research tests/reach` runs just those; `python -m unittest discover -s tests/research` runs the first group
 with unittest. The catch rate above comes from `python tests/research/catch_rate.py`.
 

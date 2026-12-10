@@ -59,7 +59,7 @@ variables in your own environment or shell profile, never in a file of this repo
 
 - yt-dlp: the `youtube` reader only. It is found by an absolute path (`SMBF_YTDLP`, or an absolute `PATH` entry; never the
   current folder) and is never installed by SMBF. Without it the reader answers `TOOL_MISSING`.
-- A self-hosted SearXNG (`SMBF_SEARXNG_URL`): optional, only for `research search`. Without it, the host agent hands its own
+- A self-hosted SearXNG (`SMBF_SEARXNG_URL`): optional, only for `research search`; it must be a public address (an instance on localhost needs `SMBF_SEARXNG_ALLOW_LOCALHOST=1`; one on a home network is not supported, see SECURITY.md). Without it, the host agent hands its own
   search results to `research results`.
 - `smbf.py handle` (the exact-name check, rules shipped in `smbf_namecheck_rules.json`) is not the same as `smbf.py handles`
   (the older, wider lookup through maigret). The rule file lives next to the scripts, so `handle` needs the skill folder; a

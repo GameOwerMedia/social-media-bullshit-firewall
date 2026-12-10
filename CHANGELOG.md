@@ -25,7 +25,7 @@ Added
   tool takes a path, a proxy flag or a tool location.
 - SKILL.md workflow for the research loop, the readers, the name check and the gate; README example in
   `docs/examples/research-demo` that a test runs as written; "What leaves the machine" per command in SECURITY.md.
-- CI runs the research set (117 unittest cases) and the reach set (pytest) as their own steps, then everything else.
+- CI runs the research set (145 unittest-style tests) and the reach set (pytest) as their own steps, then everything else.
 
 Changed
 
@@ -38,6 +38,24 @@ Fixed
 
 - A fetch of a URL with non-ASCII characters in the path or query no longer crashes (percent-encoded before the request).
 - The sentence count of a gated report no longer includes the headings the report glue adds around each rationale.
+- Answer gate, sentences that used to pass: a claim in a heading or after an unclosed code fence; a short sentence with a number
+  or a name and no citation; a claim inside "not found in the fetched sources" wording; a claim in image alt text; a name that is
+  only the start of a longer word (`Mark` for `market`); a negation that sits on another word, a comma between `not` and its verb,
+  and the `no.` numbering rule hiding a real `No`; a bare year accepted as a quantity because the passage mentions that year;
+  `1.234` read as both 1.234 and 1234; a figure that cannot be parsed being dropped; `300 K` read as 300000; per mille read as
+  percent; a date written `05/06/2024` accepted for either order (English is now month first, Polish day first); `two hundred`
+  not matching `200`; a temperature compared with the wrong tolerance. The section headings of the report glue no longer
+  carry numbers or names, so the gate can check headings.
+- Evidence and store: a quoted passage must start and end on word boundaries of the stored text; a source folder that was not
+  completed is ignored; concurrent writers to one run no longer lose an item or reuse an id; two unrelated pages of one
+  publisher are no longer one source, two IP-address hosts are not one publisher, a page that names a primary page as its
+  canonical address is not itself primary, and freshness is judged from the published date, not from a cache header.
+- Research engine: text after a very deep nesting of tags is no longer stored as article text; the escaping of the data-block
+  markers survives the removal of format characters; a flagged result title is withheld and a page title is shown only inside a
+  data block; an ordinary sentence with "you should" no longer flags a paragraph; the judge pack shows passages only inside data
+  blocks.
+- The search instance (`SMBF_SEARXNG_URL`) goes through the one guarded fetcher, redirects included. An instance on localhost
+  needs `SMBF_SEARXNG_ALLOW_LOCALHOST=1`; one on a home network (a private address) is not supported.
 
 Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md).
 

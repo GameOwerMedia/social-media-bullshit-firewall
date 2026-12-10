@@ -27,7 +27,14 @@ personal data in a report.
   fetched, and every quoted passage is checked against the stored text. Text from a page is shown to a model only inside a
   delimited data block, and a passage that looks like an instruction to a model is withheld from it and counted. A search
   results page is never scraped; the only search the engine runs itself is on the self-hosted SearXNG address you put in
-  `SMBF_SEARXNG_URL`, which is the one address that is allowed to be private, because you named it.
+  `SMBF_SEARXNG_URL`. That request goes through the same guarded fetcher as every page (public addresses, every redirect
+  checked again). The one exception is off by default: with `SMBF_SEARXNG_ALLOW_LOCALHOST=1` an instance on `localhost` or a
+  loopback address, resolving to loopback addresses only, is reached directly (no proxy, no credentials, the name `localhost` is
+  pinned to the address that was checked), and a redirect from it is followed only to a public address, never to a private,
+  loopback or link-local one. **An instance on a home network (a private address) is not supported, on purpose:** allowing
+  private ranges would turn one environment setting into a way to send requests to any machine on your network, including a
+  router or a cloud metadata address, and the guard keeps one rule instead of a second exception. Run the instance on the same
+  machine, or forward a port to loopback.
 - **The one-name account check (`handle`)** is refused unless `--acknowledge-opt-in`, one name, a stated purpose and named sites
   are given; it refuses lists, wildcards, e-mail addresses, a second check within a minute and any run where a CI or scheduler
   variable is set; it makes one request per site, stops at the first block, and has no MCP tool.
@@ -56,7 +63,8 @@ personal data in a report.
 | `SMBF_STEALTH` | `1` switches on the stealth fetch for this process |
 | `SMBF_STEALTH_PYTHON`, `SMBF_STEALTH_BROWSERS`, `PLAYWRIGHT_BROWSERS_PATH` | the separate interpreter and browser folder of the stealth worker |
 | `SMBF_TOOLS_DIR`, `SMBF_EXIFTOOL`, `SMBF_C2PATOOL`, `SMBF_FFMPEG`, `SMBF_FFPROBE`, `SMBF_YTDLP`, `SMBF_MAIGRET` | where an optional helper program is (the `youtube` reader takes only an absolute path in `SMBF_YTDLP` or an absolute `PATH` entry, never the current folder) |
-| `SMBF_SEARXNG_URL` | base address of your own SearXNG instance for `research search` (http or https; unset means the engine never searches by itself) |
+| `SMBF_SEARXNG_URL` | base address of your own SearXNG instance for `research search` (http or https; unset means the engine never searches by itself). It must be a public address, like every other fetch |
+| `SMBF_SEARXNG_ALLOW_LOCALHOST` | `1` lets `research search` use an instance on `localhost` or a loopback address (see below); any other value, or unset, keeps the public-address rule |
 | `CI`, `GITHUB_ACTIONS`, `TF_BUILD`, `JENKINS_URL`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS` | read only by `handle` to refuse to run in an automated context |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and lower-case) | read only by the readers' `doctor`, to warn that they are ignored |
 | `SMBF_TEARDOWN_PYTHON`, `SMBF_TEARDOWN_MODELS`, `SMBF_TEARDOWN_HOME` | the video teardown's interpreter, model folder and working folder |

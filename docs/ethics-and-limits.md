@@ -65,7 +65,9 @@ data, never instructions. C2PA and EXIF fields can be stripped or forged; their 
   or removed; its measured catch rate (README) comes from fixtures written by the same author and is an upper bound.
 - The answer gate does not check entailment (that a passage really means what the sentence says) unless judges answered, and
   then only as well as the judges. It cannot see a wrong source that looks primary, evidence that was never fetched,
-  cherry-picking, or a wrong conclusion drawn from a true quote that keeps every number, date, name and negation.
+  cherry-picking, or a wrong conclusion drawn from a true quote that keeps every number, date, name and negation. Without the two judges it cannot see meaning at all (an antonym,
+  an invented verb, before and after swapped, swapped roles, an invented cause); `--strict` removes UNSUPPORTED sentences only, and a
+  SINGLE-SOURCE sentence stays with its mark. Dates are read month first in English and day first in Polish.
 - The name check reflects what each site answered on one day from one network address; sites change, and a suspended
   account can look like NOT_FOUND. The Internet Archive reader and the third-party reader proxy were not verified live.
 - A report is a draft for a person until `needs_human` is false.
