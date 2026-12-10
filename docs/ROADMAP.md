@@ -7,6 +7,6 @@
   opt-in stealth fetch, AI text and AI media as separate parts, WHOIS fallback.
 - 0.3: search providers (configured by the user, keys only from the environment), fact-checker lookup
   (ClaimReview), reverse-image leads.
-- 0.4: more optional page-text backends (Peektopus, Lightpanda) in AIBF's order; screenshot fallback.
+- 0.4: more optional page-text backends; screenshot fallback.
 - Later: evaluation set of fictional and public cases with expected verdicts; calibration of the weights and
   thresholds with the maintainers.
