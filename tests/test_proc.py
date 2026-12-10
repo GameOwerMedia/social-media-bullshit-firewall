@@ -56,10 +56,9 @@ def test_timeout_ends_the_whole_process_tree_not_only_the_parent(tmp_path):
     p = subprocess.Popen([sys.executable, "-c", _PARENT, str(pidfile)], **smbf_proc._spawn_kwargs())
     try:
         deadline = time.time() + 60
-        while not pidfile.exists() and time.time() < deadline:
-            time.sleep(0.1)
-        assert pidfile.exists(), "the parent never started its child"
-        time.sleep(0.3)
+        while time.time() < deadline and not (pidfile.exists() and pidfile.read_text().strip().isdigit()):
+            time.sleep(0.1)  # the file is created before the pid is written into it
+        assert pidfile.exists() and pidfile.read_text().strip().isdigit(), "the parent never started its child"
         pid = int(pidfile.read_text())
         assert _alive(pid)
         smbf_proc.kill_tree(p.pid)
