@@ -21,7 +21,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r requirements-dev.txt
       # three explicit steps so that neither set can silently drop out; each set has its own runner and its own count
-      - name: "research tests (unittest cases for the store, the research engine and the answer gate; 117 expected)"
+      - name: "research tests (unittest cases for the store, the research engine and the answer gate and its regression tests; 145 expected)"
         run: python -m unittest discover -s tests/research -t tests/research
       - name: "reach tests (pytest for the account-name rules, the public readers and the fetcher; 684 pass, 2 skip)"
         run: python -m pytest -q -rs tests/reach

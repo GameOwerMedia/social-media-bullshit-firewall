@@ -64,5 +64,61 @@
  {
   "slug": "p15",
   "url": "https://verne-observer.example/lake-verne-survey"
+ },
+ {
+  "slug": "q01",
+  "url": "https://review-q01.example.org/a"
+ },
+ {
+  "slug": "q02",
+  "url": "https://review-q02.example.org/a"
+ },
+ {
+  "slug": "q03",
+  "url": "https://review-q03.example.org/a"
+ },
+ {
+  "slug": "q04",
+  "url": "https://review-q04.example.org/a"
+ },
+ {
+  "slug": "q05",
+  "url": "https://review-q05.example.org/a"
+ },
+ {
+  "slug": "q06",
+  "url": "https://review-q06.example.org/a"
+ },
+ {
+  "slug": "q07",
+  "url": "https://review-q07.example.org/a"
+ },
+ {
+  "slug": "q08",
+  "url": "https://review-q08.example.org/a"
+ },
+ {
+  "slug": "q09",
+  "url": "https://review-q09.example.org/a"
+ },
+ {
+  "slug": "q10",
+  "url": "https://review-q10.example.org/a"
+ },
+ {
+  "slug": "q11",
+  "url": "https://review-q11.example.org/a"
+ },
+ {
+  "slug": "q12",
+  "url": "https://review-q12.example.org/a"
+ },
+ {
+  "slug": "q13",
+  "url": "https://review-q13.example.org/a"
+ },
+ {
+  "slug": "q14",
+  "url": "https://review-q14.example.org/a"
  }
 ]
