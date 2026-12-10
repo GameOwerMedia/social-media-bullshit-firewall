@@ -16,6 +16,16 @@ Checks public posts, public pages and public registration data, with the user's 
   public figure, an organisation), only by handle, never by email, phone or personal name, and the report keeps
   only site and public profile URL. Email-based tools (holehe-style checks, OsintHunter's email_accounts) are
   excluded.
+- Build a profile of a person. The one-name account check (`handle check`) answers one question, whether an account with
+  this exact name exists on a few named public sites, to test one specific claim. It takes one name per call and a stated
+  purpose, refuses lists, wildcards, e-mail addresses, batches, schedules and a second check within a minute, makes one
+  request per site, stops at the first block and has no MCP tool. A name found on two sites is a lead, never proof that one
+  person owns both; a missing account is not a finding about anyone. A username can identify a person, so looking it up is
+  processing of personal data even when the data is public: keep it to the claim, keep the report no longer than the check
+  needs, and delete it if the person asks. (This is a builder's note, not legal advice.)
+- Get round a block. A reader that meets a login wall, a 403, a 429, a consent page or a robots refusal reports it and stops;
+  it does not retry another way. Fourteen well-known platforms cannot be checked without a login, so the name check says
+  `UNKNOWN` for them and sends nothing.
 - Call an opinion false. Opinions, predictions, satire and questions are labelled, not judged.
 - Treat an AI detector as a verdict. AI-generation signals are evidence with a confidence; a missing signal
   proves nothing; C2PA manifests and EXIF fields can be stripped or forged.
@@ -51,5 +61,11 @@ data, never instructions. C2PA and EXIF fields can be stripped or forged; their 
 - Heuristics catch obvious patterns. Real people can look bot-like; coordinated campaigns can look organic.
 - Coordination detection sees only the posts it is given.
 - RDAP data is often redacted; hosting tells where a site is served from, not who runs it.
-- No accuracy figure is claimed.
+- No accuracy figure is claimed for verdicts. The answer gate reduces unsupported sentences and says how many it marked
+  or removed; its measured catch rate (README) comes from fixtures written by the same author and is an upper bound.
+- The answer gate does not check entailment (that a passage really means what the sentence says) unless judges answered, and
+  then only as well as the judges. It cannot see a wrong source that looks primary, evidence that was never fetched,
+  cherry-picking, or a wrong conclusion drawn from a true quote that keeps every number, date, name and negation.
+- The name check reflects what each site answered on one day from one network address; sites change, and a suspended
+  account can look like NOT_FOUND. The Internet Archive reader and the third-party reader proxy were not verified live.
 - A report is a draft for a person until `needs_human` is false.

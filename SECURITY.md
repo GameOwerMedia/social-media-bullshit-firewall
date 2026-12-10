@@ -15,8 +15,24 @@ personal data in a report.
 - **Clip download (`--clip`).** yt-dlp runs through a small local proxy that applies the same rule on every hop it
   makes, including redirects and the media hosts a page points to. The proxy accepts `CONNECT` to ports 80, 443, 8080
   and 8443 only, so plain `http://` clips are refused. A refused hop is reported as `REFUSED`.
+- **One fetcher.** The page fetch of `check`, the research engine (`research fetch`), the public readers (`read`), the name
+  check (`handle`) and the rating's public APIs all go through the same fetcher (`smbf_netfetch.py`) on top of the same address
+  guard (`smbf_net.py`): http and https only, ports 80 and 443 only, no credentials in the URL, GET and HEAD only, no cookie
+  jar, no caller-supplied Cookie, Authorization or Proxy-Authorization header, a size cap and an overall deadline, and every
+  redirect hop checked again. Plain `http://` clips and odd ports stay refused on purpose. `tests/test_one_guard.py` fails if one of the
+  new modules opens a socket or resolves a name by itself, or if another module decides what a public address is.
 - **Environment proxies are ignored** by SMBF's own fetches: a proxy would resolve the host itself and the check could not
   see the connection.
+- **Research runs are folders on your disk** (`$SMBF_HOME/research/<name>`). A page is stored with its hash and the time it was
+  fetched, and every quoted passage is checked against the stored text. Text from a page is shown to a model only inside a
+  delimited data block, and a passage that looks like an instruction to a model is withheld from it and counted. A search
+  results page is never scraped; the only search the engine runs itself is on the self-hosted SearXNG address you put in
+  `SMBF_SEARXNG_URL`, which is the one address that is allowed to be private, because you named it.
+- **The one-name account check (`handle`)** is refused unless `--acknowledge-opt-in`, one name, a stated purpose and named sites
+  are given; it refuses lists, wildcards, e-mail addresses, a second check within a minute and any run where a CI or scheduler
+  variable is set; it makes one request per site, stops at the first block, and has no MCP tool.
+- **The third-party reader proxy** (`read web --allow-third-party jina`) is off, is command line only (no MCP argument), and
+  sends the address you read to a third party; it is never tried after a block, a login or a robots refusal.
 - **Stealth mode (opt-in).** The impersonation tier checks the address right before each request. The headless-browser tier
   checks every request it makes with a route guard that fails closed (any error aborts the request), but the browser
   resolves names itself, so a very short DNS-rebinding window remains there. If you need the strict guarantee, do not use
@@ -39,7 +55,10 @@ personal data in a report.
 | `SMBF_HOME` | where checks and caches are written (default `~/.smbf`) |
 | `SMBF_STEALTH` | `1` switches on the stealth fetch for this process |
 | `SMBF_STEALTH_PYTHON`, `SMBF_STEALTH_BROWSERS`, `PLAYWRIGHT_BROWSERS_PATH` | the separate interpreter and browser folder of the stealth worker |
-| `SMBF_TOOLS_DIR`, `SMBF_EXIFTOOL`, `SMBF_C2PATOOL`, `SMBF_FFMPEG`, `SMBF_FFPROBE`, `SMBF_YTDLP`, `SMBF_MAIGRET` | where an optional helper program is |
+| `SMBF_TOOLS_DIR`, `SMBF_EXIFTOOL`, `SMBF_C2PATOOL`, `SMBF_FFMPEG`, `SMBF_FFPROBE`, `SMBF_YTDLP`, `SMBF_MAIGRET` | where an optional helper program is (the `youtube` reader takes only an absolute path in `SMBF_YTDLP` or an absolute `PATH` entry, never the current folder) |
+| `SMBF_SEARXNG_URL` | base address of your own SearXNG instance for `research search` (http or https; unset means the engine never searches by itself) |
+| `CI`, `GITHUB_ACTIONS`, `TF_BUILD`, `JENKINS_URL`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS` | read only by `handle` to refuse to run in an automated context |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and lower-case) | read only by the readers' `doctor`, to warn that they are ignored |
 | `SMBF_TEARDOWN_PYTHON`, `SMBF_TEARDOWN_MODELS`, `SMBF_TEARDOWN_HOME` | the video teardown's interpreter, model folder and working folder |
 | `SMBF_HANDLES` | `1` allows public handle lookup for this process (also needs `--opt-in`) |
 | `SMBF_WHISPER_ALLOW_DOWNLOAD`, `SMBF_WHISPER_MODEL`, `SMBF_OCR_ALLOW_DOWNLOAD` | opt-in model downloads and the transcript model name |
@@ -61,7 +80,22 @@ locally.
 
 The page you check (and every page, domain and clip you ask it to follow) is requested from your IP address. `--domains`
 sends a HEAD request to each linked site and asks RDAP (through the public bootstrap at rdap.org) and, as a fallback,
-WHOIS. A configured judge receives the report evidence. Nothing is sent anywhere else.
+WHOIS. A configured judge receives the report evidence. Per new command:
+
+| Command | What is sent, and to whom |
+|---|---|
+| `research fetch` | one GET per page you name or that a result list names, from your address |
+| `research search` | the query, to the SearXNG instance you configured |
+| `research results`, `add-text`, `tag`, `read`, `evidence`, `gaps`, `status`, `gate` | nothing: they read and write the run folder |
+| `read web` | a GET of the page and of the site's robots.txt |
+| `read github`, `wikipedia`, `wikidata`, `mastodon`, `activitypub`, `bluesky`, `hackernews`, `doi`, `archive` | the name or address you give, to that service's public API, without a login or a key |
+| `read youtube` | yt-dlp, run by absolute path, fetches the metadata (and the platform's own captions when asked) of one public address |
+| `read ... --allow-third-party jina` | the address, to r.jina.ai (opt-in per call, command line only) |
+| `handle check` | the name, in a URL, to each named site, one request each, with a User-Agent that names the tool |
+| `gate --judge-*` | nothing, for saved judge answers; a judge configured in the environment gets the cited sentences and passages |
+
+Over MCP the same rules hold: `research_fetch` and `read_public` fetch what they are told to through the same guard; there is
+no tool for `handle`, none for the third-party proxy and none that takes a path. Nothing is sent anywhere else.
 
 ## Dependencies
 

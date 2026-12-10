@@ -102,7 +102,7 @@ def test_license_is_apache_2_everywhere():
 def test_smbf_itself_is_never_called_mit():
     rx = re.compile(r"\bMIT\b[ -]?(licen[sc]e)?", re.I)
     third_party = ("hyperresearch", "maigret", "onnxruntime", "PyYAML", "faster-whisper", "curl_cffi", "mcp", "gitleaks", "OsintHunter", "c2patool", "c2pa",
-                   "UVR", "yunet", "silero", "pyannote", "whisper", "Systran")  # models listed in NOTICE.md
+                   "UVR", "yunet", "silero", "pyannote", "whisper", "Systran", "sherlock", "Agent-Reach")  # models listed in NOTICE.md
     for p in _files():
         if p.suffix not in TEXT_EXT or "vendor" in p.parts or p.name == "test_repo.py":
             continue

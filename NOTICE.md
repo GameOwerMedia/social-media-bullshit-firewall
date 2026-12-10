@@ -41,6 +41,22 @@ Source: https://github.com/GameOwerMedia/fake-news-bullshit-firewall (same autho
 | Quote check (exact, normalised, near, fragments) | `scripts/fnbf_verify.py` | `scripts/smbf_verify.py` |
 | Claim candidates with type guesses and injection hints | `scripts/fnbf_claims.py` | `scripts/smbf_claims.py` |
 
+## Ideas credited for the research, name-check and reader modules (no code or data copied)
+
+SMBF 0.3.0 added a research engine with an answer gate, an opt-in one-name account check and a set of public readers. They are
+written for this repository from the ground up; each idea below was read, not copied, and no file, rule list or line of code
+from these projects is included:
+
+- sherlock-project/sherlock (MIT): the idea that "does this exact username exist on this site" can be asked with one request
+  per site and a site-specific "not found" marker. Our rules are our own observation of each site, one by one, on 2026-12-10;
+  we did not take or convert its data file, and the check adds guardrails that project does not have (one name, a purpose,
+  named sites, no batch, no schedule).
+- Panniantong/Agent-Reach (MIT): the idea of giving an agent one uniform reader for many public platforms and reporting which
+  platform could be read and which could not. Our readers, status codes and untrusted-content blocks are our own.
+
+Other ideas (a claim-by-claim check of an answer against its quoted sources, independent-origin counting, stopping rules for
+research) follow the pattern already credited for AIBF and FNBF above; they are our own code.
+
 ## Influencer rating: patterns and data sources
 
 - The two-judge rule for interpretive parts reuses SMBF's own `smbf_crossexam.py` (itself a re-implementation of the AIBF

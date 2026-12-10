@@ -55,6 +55,16 @@ SMBF never ships a path of one computer. Every optional tool, interpreter and fo
 If a tool is nowhere, the step that needs it is reported as missing (`TOOL_MISSING`, `SKIPPED`) and nothing else stops. Set the
 variables in your own environment or shell profile, never in a file of this repository.
 
+## Tools the new commands use
+
+- yt-dlp: the `youtube` reader only. It is found by an absolute path (`SMBF_YTDLP`, or an absolute `PATH` entry; never the
+  current folder) and is never installed by SMBF. Without it the reader answers `TOOL_MISSING`.
+- A self-hosted SearXNG (`SMBF_SEARXNG_URL`): optional, only for `research search`. Without it, the host agent hands its own
+  search results to `research results`.
+- `smbf.py handle` (the exact-name check, rules shipped in `smbf_namecheck_rules.json`) is not the same as `smbf.py handles`
+  (the older, wider lookup through maigret). The rule file lives next to the scripts, so `handle` needs the skill folder; a
+  `pip install` of the MCP extra does not carry it, and the MCP server has no tool for it anyway.
+
 ## The clip guard (`--clip`)
 
 yt-dlp is started with `--proxy` pointing at a small server that SMBF runs on localhost for the length of the download. The
