@@ -195,6 +195,13 @@ def _is_reparse(p: Path) -> bool:
     return bool(getattr(st, "st_file_attributes", 0) & 0x400)
 
 
+# On Windows a replace fails with PermissionError while another process or thread has the target open for a moment (a
+# scanner, an indexer, a concurrent writer of the same run). 300 x 10 ms, about 3 seconds, covers a loaded machine; the
+# earlier 10 x 10 ms lost a concurrent-write test under load.
+REPLACE_ATTEMPTS = 300
+REPLACE_PAUSE = 0.01
+
+
 def atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-", suffix=".part")
@@ -203,14 +210,14 @@ def atomic_write(path: Path, data: bytes) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        for attempt in range(10):
+        for attempt in range(REPLACE_ATTEMPTS):
             try:
                 os.replace(tmp, path)
                 break
             except PermissionError:
-                if os.name != "nt" or attempt == 9:
+                if os.name != "nt" or attempt == REPLACE_ATTEMPTS - 1:
                     raise
-                time.sleep(0.01)
+                time.sleep(REPLACE_PAUSE)
     except BaseException:
         try:
             os.unlink(tmp)
