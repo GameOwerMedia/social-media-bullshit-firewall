@@ -1335,3 +1335,8 @@ def test_a_replay_address_with_a_space_or_a_control_character_is_not_used():
     assert r.raw_snapshot_url("https://web.archive.org/web/20261101000000/https://example.com/a\x01") is None
     assert r.raw_snapshot_url("https://web.archive.org/web/20261101000000/https://example.com/a?token=1") == \
         "https://web.archive.org/web/20261101000000id_/https://example.com/a?token=1"        # the query belongs to the archived address
+
+
+def test_the_status_text_of_an_archive_capture_is_kept_in_the_record():
+    res = check_envelope(mk(FakeNet().add(AVAIL, 200, fx_bytes("archive_available.json")))[0].archive_availability("https://example.com/"))
+    assert res["items"][0]["data"]["http_status"] == "200" and res["items"][0]["data"]["timestamp"] == "20261101000000"

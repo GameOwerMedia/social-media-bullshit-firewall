@@ -422,7 +422,7 @@ class ReachError(Exception):
 _NUMERIC_KEYS = frozenset({
     "public_repos", "followers", "following", "statuses", "stars", "forks", "open_issues", "size", "pageid", "wordcount", "lastrevid",
     "replies", "reblogs", "favourites", "view_count", "like_count", "age_limit", "duration_s", "likes", "reposts", "quotes", "posts",
-    "follows", "score", "descendants", "karma", "points", "comments", "cited_by", "author_count", "http_status", "kids_count",
+    "follows", "score", "descendants", "karma", "points", "comments", "cited_by", "author_count", "kids_count",
     "submitted_count", "total_items", "attachments", "claim_property_count", "cue_lines", "site_admin", "archived", "disabled", "fork",
     "locked", "bot", "sensitive", "is_reblog", "prerelease", "draft", "dead", "deleted", "noindex", "disambiguation",
     "is_repost_in_feed", "automatic", "start"})
