@@ -1004,9 +1004,11 @@ class Engine:
                 raise ResearchError("the same query is being run right now: ask again when it has finished")
             m = self._budget_check("query", spend=None if known else "queries")     # a record that exists was counted when it was made
 
+            owner = self.clock()                  # the mark of this call; a call that ran too long must not clear the mark of the one that took over
+
             def mark(meta: dict) -> None:
                 meta["inflight"] = {k: t for k, t in meta.get("inflight", {}).items() if self.clock() - t < INFLIGHT_SECONDS}
-                meta["inflight"][norm] = self.clock()
+                meta["inflight"][norm] = owner
             self.store.update_meta(mark)
         try:
             if results is not None:
@@ -1022,14 +1024,17 @@ class Engine:
             else:
                 q = self.store.add_query(text.strip(), norm, subq, m["counters"]["rounds"], results=found)
         finally:
-            self.store.update_meta(lambda meta: meta.get("inflight", {}).pop(norm, None))
+            def clear(meta: dict) -> None:
+                if meta.get("inflight", {}).get(norm) == owner:
+                    del meta["inflight"][norm]
+            self.store.update_meta(clear)
         return {"query": q["id"], "duplicate": False, "results": found}
 
     def _known_subq(self, subq: str) -> None:
         if not any(s["id"] == subq for s in self.store.plan()["subquestions"]):
             raise ResearchError(f"unknown sub-question {subq!r}: write the plan first")
 
-    # ---- robots.txt (the one policy of smbf_robots: 4xx = no rules, 5xx or unreachable = not fetched, a long file read as far as it goes)
+    # ---- robots.txt (the one policy of smbf_robots: 4xx = no rules, 5xx or unreachable = not fetched, a file cut at the read limit = not fetched)
     def _robots_verdict(self, url: str) -> tuple[str, str]:
         """robots.txt is asked once per origin and its answer is kept; the verdict is made again for every URL, because
         one file allows one path and disallows another."""
@@ -1049,6 +1054,8 @@ class Engine:
             except Exception as exc:  # noqa: BLE001 - the injected fetcher may raise anything
                 if isinstance(exc, FetchRefused):
                     answer = ("REFUSED", f"robots.txt of {host}: {exc}; the page was not fetched")
+                elif getattr(exc, "code", None) == "TIMEOUT" or isinstance(exc, TimeoutError):
+                    return smbf_robots.judge(None, None, False, url, "smbf-research")      # out of time, not an answer of the site: asked again next time
             answer = answer or (status, text, cut)
             self._robots[origin] = answer
         if answer[0] == "REFUSED":
@@ -1088,11 +1095,11 @@ class Engine:
             if not (resp.status in (301, 302, 303, 307, 308) and where):
                 return resp, None, True
             target = urllib.parse.urljoin(current, where.strip())
-            if urllib.parse.urlsplit(current).scheme == "https" and urllib.parse.urlsplit(target).scheme.lower() == "http":
+            if urllib.parse.urlsplit(current).scheme.lower() == "https" and urllib.parse.urlsplit(target).scheme.lower() == "http":
                 raise FetchRefused("refusing https-to-http redirect downgrade")
             why = url_problem(target)
             if why:
-                raise FetchRefused(f"redirect target: {why}")
+                raise FetchRefused(f"redirect target: {why}", "BAD_INPUT" if smbf_netfetch.input_problem(target) else "REFUSED_BY_GUARD")
             blocked = self._robots_gate(target)
             if blocked:
                 blocked["refused"] += " (reached through a redirect; it was not requested)"
@@ -1116,7 +1123,7 @@ class Engine:
         why = url_problem(url)
         if why:
             self.store.log_fetch({"url": str(url)[:300], "outcome": "refused", "reason": why})
-            return {"refused": why, "url": url}
+            return dict({"refused": why, "url": url}, **({"bad_input": True} if smbf_netfetch.input_problem(url) else {}))
         canon = canonical_url(url)
         for sid in self.store.source_ids():
             if self.store.source_meta(sid).get("canonical_url") == canon:
@@ -1136,7 +1143,7 @@ class Engine:
             msg = f"{type(exc).__name__}: {str(exc)[:160]}"
             outcome = "refused" if isinstance(exc, FetchRefused) or "refus" in str(exc).lower() else "failed"
             self.store.log_fetch({"url": url[:300], "outcome": outcome, "reason": msg})
-            return {outcome: msg, "url": url}
+            return dict({outcome: msg, "url": url}, **({"bad_input": True} if getattr(exc, "code", None) == "BAD_INPUT" else {}))
         final_why = url_problem(resp.url) if resp.url else None
         if final_why:
             self.store.log_fetch({"url": url[:300], "outcome": "refused", "reason": f"final URL: {final_why}"})
@@ -1667,7 +1674,9 @@ def _dispatch(a, http_get, search, clock) -> int:
         if not a.url and not a.query:
             raise ResearchError("give --url or --query")
         _emit({"fetched": out})
-        return 0 if any("source" in o for o in out) else 1
+        if any("source" in o for o in out):
+            return 0
+        return 2 if out and all(o.get("bad_input") for o in out) else 1
     elif a.cmd == "add-text":
         cap = smbf_store.MAX_TEXT_CHARS * 4                 # bytes: any 2 million characters of UTF-8 fit
         text = _read_file(a.text_file, cap)[:cap].decode("utf-8", errors="replace")[:smbf_store.MAX_TEXT_CHARS * 2]

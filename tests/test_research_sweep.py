@@ -496,3 +496,53 @@ def test_add_text_on_the_command_line_takes_a_large_file_up_to_the_cap(tmp_path,
     assert out["chars"] <= cs.MAX_TEXT_CHARS
     assert cr.main(["plan", "--run", run, "--plan", str(tmp_path)]) == 2          # a folder is no plan
     assert "not a regular file" in capsys.readouterr().err
+
+
+# ---- a mark of another call is not cleared; a robots.txt read that ran out of time is asked again; bad input is bad input
+
+def test_a_call_does_not_clear_the_mark_of_another_call_that_took_over(tmp_path):
+    eng, st = engine(tmp_path, Site())
+    norm = cr.normalize_query("harbour ferry timetable")
+
+    def search(q):
+        st.update_meta(lambda m: m["inflight"].__setitem__(norm, 12345.5))       # this call ran so long that another one took the text over
+        return []
+    eng.search = search
+    eng.run_query("harbour ferry timetable")
+    assert st.meta()["inflight"].get(norm) == 12345.5
+
+
+def test_a_robots_read_that_ran_out_of_time_is_asked_again_for_the_next_page(tmp_path):
+    calls = []
+
+    def net(url):
+        calls.append(url)
+        if url.endswith("/robots.txt"):
+            if calls.count(url) == 1:
+                raise cr.FetchError("the overall deadline of this page fetch has passed", "TIMEOUT")
+            return {"status": 404, "headers": {}, "url": url, "body": b""}
+        return {"status": 200, "headers": {"content-type": "text/html"}, "url": url, "body": page(url)}
+    eng, st = engine(tmp_path, net)
+    assert eng.fetch("https://news.example/a")["robots"] == "ROBOTS_UNCHECKED"
+    assert "source" in eng.fetch("https://news.example/b")                       # the failure was not the site's answer: it is not kept for the origin
+    assert calls.count("https://news.example/robots.txt") == 2
+
+
+def test_a_redirect_to_another_scheme_or_with_credentials_is_bad_input(tmp_path):
+    for target in ("ftp://files.example/x", "https://u:p\x40files.example/x"):
+        def net(url, follow_redirects=True, target=target):
+            if url.endswith("/robots.txt"):
+                return {"status": 404, "headers": {}, "url": url, "body": b""}
+            return {"status": 302, "headers": {"location": target}, "url": url, "body": b""}
+        eng, st = engine(tmp_path / str(abs(hash(target))), net)
+        out = eng.fetch("https://news.example/a")
+        assert out.get("bad_input") is True and "refused" in out, out
+
+
+def test_the_fetch_command_exits_with_2_when_every_address_is_bad_input(tmp_path, capsys):
+    run = str(tmp_path / "run")
+    assert cr.main(["init", "--run", run, "--question", "q?"]) == 0
+    capsys.readouterr()
+    assert cr.main(["fetch", "--run", run, "--url", "ftp://files.example/x"], http_get=Site()) == 2
+    assert cr.main(["fetch", "--run", run, "--url", "https://" + "\u00e9" + "..example/x"], http_get=Site()) == 2
+    assert cr.main(["fetch", "--run", run, "--url", "http://127.0.0.1/"], http_get=Site()) == 1          # a refusal by policy is not bad input
