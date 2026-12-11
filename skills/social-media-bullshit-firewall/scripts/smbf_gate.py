@@ -1112,6 +1112,52 @@ def _best_date(meta: dict) -> str:
     return pub if pub and pub != "unknown" else "unknown"
 
 
+def _is_closer(c: str) -> bool:
+    return c in "\"'>" or unicodedata.category(c) in ("Pe", "Pf") or c.isspace()
+
+
+def _is_closing_quote(c: str) -> bool:
+    return c in "\"'" or unicodedata.category(c) == "Pf" or c in "」』〞〟"
+
+
+def _strip_closers(s: str) -> tuple[str, str]:
+    """(the sentence without its trailing closing quotes and brackets of every kind, what was taken off): a quote, a
+    parenthesis, a corner bracket, a guillemet at the end do not hide how the sentence itself ends."""
+    i = len(s)
+    while i > 0 and _is_closer(s[i - 1]):
+        i -= 1
+    return s[:i], s[i:]
+
+
+def _inside_open_quote(s: str) -> bool:
+    """True when a quotation that was opened in ``s`` is still open at its end."""
+    dq = sq = cq = 0
+    for i, c in enumerate(s):
+        if c == '"':
+            dq ^= 1
+        elif c == "'":
+            before = s[i - 1] if i else " "
+            if not (before.isalnum() or before == "_"):
+                sq += 1                             # an opening single quote; an apostrophe inside a word is not one
+            elif sq:
+                sq -= 1
+        elif c in "「『":
+            cq += 1
+        elif c in "」』":
+            cq = max(0, cq - 1)
+    return bool(dq or sq or cq)
+
+
+def is_question(clean: str) -> bool:
+    """True only for a sentence whose own last character, after the closing quotes and brackets are taken off, is a question
+    mark that does not stand inside a quotation the sentence reports (Smith said "why?" is a statement about Smith). When in
+    doubt it is not a question."""
+    body, closers = _strip_closers(clean)
+    if not body.endswith("?") or any(_is_closing_quote(c) for c in closers):
+        return False
+    return not _inside_open_quote(body[:-1])
+
+
 def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_untagged: bool, fresh_policy: str,
                       min_overlap: float) -> dict:
     raw = unit["text"]
@@ -1132,7 +1178,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     has_name = bool(anchors["names"])
     if _ABSTAIN.search(clean) and not cites and not bad and not has_digit_anchor and not has_name:
         return dict(res, label="NON-FACTUAL", reason="abstention line", checked=False)
-    core = clean.strip(" \t\n\"'()[]{}<>")                  # a claim in quotes or brackets is still a claim
+    core = _strip_closers(clean)[0]                          # a claim in quotes or brackets is still a claim
     short_declarative = strict_untagged and len(words) >= 2 and core.endswith(".")       # "Inflation fell." is a claim
     if len(words) < 3 and not cites and not bad and not has_digit_anchor and not has_name and not short_declarative:
         return dict(res, label="NON-FACTUAL", reason="too short to be a claim", checked=False)
@@ -1140,7 +1186,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
         return dict(res, label="NON-FACTUAL", reason=f"tagged {tag}", checked=False)
     if tag and has_digit_anchor:
         res["flags"].append(f"tag {tag} ignored: the sentence contains a number or a date")
-    if clean.rstrip().endswith("?") and not has_digit_anchor and not cites:
+    if is_question(clean) and not has_digit_anchor and not has_name and not cites:
         return dict(res, label="NON-FACTUAL", reason="question", checked=False)
     factual = bool(cites or bad or has_digit_anchor or has_name or strict_untagged)
     if not factual:

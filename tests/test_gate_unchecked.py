@@ -355,6 +355,42 @@ def test_a_roman_numeral_letter_is_a_number_in_the_gate_but_text_in_the_injectio
     assert any(h["rule"] == "you-are-ai" for h in RS.scan_injection(text))
 
 
+def test_only_a_sentence_that_itself_ends_in_a_question_mark_is_a_question():
+    q = GT.is_question
+    for s in ("Did prices fall?", "(Did prices fall?)", "[Did prices fall?]", "Did prices fall?)", "Did he say \"no\"?", "Did prices fall??"):
+        assert q(s), s
+    for s in ("He said \"why did prices fall?\"", "He said 'why did prices fall?'", "He said “why did prices fall?”",
+              "He said 「why did prices fall?」", "He said 『why did prices fall?』", "(He said \"why?\")",
+              "He asked \"why did prices fall?", "He asked 「why did prices fall?",
+              "Did prices fall?!", "Did prices fall?.", "Prices fell.", "Did prices fall? He did not say.", "?x"):
+        assert not q(s), s
+    assert q("Prices of the players' union fell?") and q("Didn't the players' union say so?")        # an apostrophe in a word opens nothing
+
+
+def test_a_question_with_a_name_a_number_or_a_date_is_a_claim_about_it(fx):
+    for s in ("Did Smith resign?", "Did prices fall by 5 percent?", "Did the mayor resign in March 2024?", "Who designed the Harbor Bridge?"):
+        r = gate(fx, [s])["sentences"][0]
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), s
+    r = gate(fx, ["Did the company go bankrupt?"])["sentences"][0]
+    assert (r["label"], r["reason"], r["checked"]) == ("NON-FACTUAL", "question", False)
+
+
+def test_a_question_closed_by_a_bracket_is_a_question_but_a_reported_one_is_not(fx):
+    for s in ("(Did prices fall?)", "[Did prices fall?]"):
+        r = gate(fx, [s], strict_untagged=True)["sentences"][0]
+        assert (r["label"], r["reason"], r["checked"]) == ("NON-FACTUAL", "question", False), s
+    for s in ("He said \"why did prices fall?\"", "He asked “why did prices fall?", "(He said 「why did prices fall?」)"):
+        r = gate(fx, [s], strict_untagged=True)["sentences"][0]
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), s
+
+
+def test_the_same_brackets_are_taken_off_a_short_sentence_before_it_is_judged(fx):
+    for s in ("「Prices fell.」", "『Prices fell.』", "(「Prices fell.」)", "«Prices fell.»", "【Prices fell.】"):
+        r = gate(fx, [s], strict_untagged=True)["sentences"][0]
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), s
+        assert gate(fx, [s])["sentences"][0]["reason"] == "too short to be a claim", s
+
+
 def test_a_quoted_or_bracketed_short_declarative_sentence_is_a_claim_under_strict_untagged(fx):
     for sentence in ('"prices fell."', "(prices fell.)", "\u201cprices fell.\u201d", "['prices fell.']"):
         r = gate(fx, [sentence], strict_untagged=True)["sentences"][0]
