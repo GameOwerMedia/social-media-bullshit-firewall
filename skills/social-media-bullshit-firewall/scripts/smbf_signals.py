@@ -188,8 +188,24 @@ def _member(p):
     return f"{p.get('platform', '?')}:@{p.get('handle', '?')}:{p.get('id', '?')}"
 
 
-def repost_signals(posts, threshold=0.7, window_hours=6.0, min_coord=3) -> dict:
-    """posts: [{id, platform, handle, time (ISO), text, links?}] collected from public pages."""
+def _densest_burst(ps, minutes, min_posts):
+    """The densest run of timed posts from this near-identical group that fits in `minutes`, with at least `min_posts`
+    posts from at least two accounts; None when there is no such run."""
+    timed = sorted(((t, p) for t, p in ((_time(p), p) for p in ps) if t), key=lambda tp: tp[0])
+    best = None
+    for i, (t0, _) in enumerate(timed):
+        run = [p for t, p in timed[i:] if (t - t0).total_seconds() <= minutes * 60]
+        if len(run) >= min_posts and len({p.get("handle") for p in run}) >= 2 and (best is None or len(run) > len(best)):
+            best = run
+    return best
+
+
+def repost_signals(posts, threshold=0.7, window_hours=6.0, min_coord=3, burst_minutes=30.0, burst_posts=4) -> dict:
+    """posts: [{id, platform, handle, time (ISO), text, links?}] collected from public pages.
+
+    BURST: at least `burst_posts` near-identical posts from two or more accounts inside `burst_minutes`. It is a
+    coordination lead like COORDINATED_TEXT and is emitted next to it (a burst of three posts stays a plain
+    COORDINATED_TEXT or REPOST)."""
     posts = [p for p in posts or [] if isinstance(p, dict)]
     account, coord = [], []
     for g in duplicate_groups(posts, threshold):
@@ -216,6 +232,15 @@ def repost_signals(posts, threshold=0.7, window_hours=6.0, min_coord=3) -> dict:
                               "confidence": round(min(0.9, 0.3 + 0.1 * len(handles)), 2),
                               "evidence": [f"{len(handles)} accounts posted near-identical text within {span:.1f} h"],
                               "note": "a lead for a person to review, not proof of a campaign"})
+        burst = _densest_burst(ps, burst_minutes, burst_posts)
+        if burst:
+            bt = sorted(t for t in (_time(p) for p in burst) if t)
+            bh = {p.get("handle") for p in burst}
+            coord.append({"kind": "BURST", "members": [_member(p) for p in sorted(burst, key=lambda p: _time(p))],
+                          "confidence": round(min(0.8, 0.3 + 0.1 * len(burst)), 2),
+                          "evidence": [f"{len(burst)} near-identical posts from {len(bh)} accounts within "
+                                       f"{(bt[-1] - bt[0]).total_seconds() / 60:.0f} min"],
+                          "note": "a lead for a person to review, not proof of a campaign; a real event can make many people post at once"})
     by_link = {}
     for p in posts:
         for u in set(p.get("links") or []) | set(URL_RX.findall(p.get("text", ""))):

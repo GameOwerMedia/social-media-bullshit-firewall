@@ -60,6 +60,36 @@ TEARDOWN_KINDS = ("AI_MEDIA", "TEMPLATE_MONTAGE", "REPEATED_SHOTS", "HOOK_ORDER"
 FORBIDDEN_AI_KEYS = {"verdict", "label", "is_ai", "ai_generated", "is_fake"}
 FORBIDDEN_KEYS = {"poster_ip", "author_ip", "user_ip", "account_ip", "ip_of_author", "poster_ip_address"}
 
+# Modules (smbf_modules.py, docs/modules.md): optional top-level "modules" of a report; no "modules" means the old behaviour.
+RELEASE = "0.3.0"
+MODULE_NAMES = ("money", "trend", "career", "ads", "reviews", "call_spbf", "catfish", "youtube", "guru", "deepfake")
+MODULE_STATUS = ("OK", "SKIPPED", "BLOCKED_BY_SITE", "NO_INPUT", "FAILED")
+_MONEY_KINDS = ("MONEY_INCOME_CLAIM", "MONEY_GUARANTEE", "MONEY_SIGNAL_SELLING", "MONEY_GAIN_SCREENSHOT", "MONEY_PRESSURE", "MONEY_AFFILIATE",
+                "MONEY_ADVANCE_FEE", "MONEY_RECRUITMENT", "MONEY_RETURN_IMPLAUSIBLE", "MONEY_RETURN_EXTREME", "MONEY_UNVERIFIABLE")
+_SHOT_KINDS = ("SHOT_ARITHMETIC_MISMATCH", "SHOT_DEMO_ACCOUNT", "SHOT_NO_ACCOUNT_ID", "SHOT_NO_DATE", "SHOT_MIXED_CURRENCY",
+               "SHOT_OCR_CONFIDENCE_JUMP", "SHOT_EDITOR_METADATA", "SHOT_DATE_MISMATCH", "SHOT_REUSED")
+MODULE_KINDS = {
+    "money": _MONEY_KINDS + _SHOT_KINDS + ("MONEY_REGULATOR_WARNING", "MONEY_HARD_FACT", "MONEY_NO_LOSING_MONTH"),
+    "trend": ("TREND_YOUNG_ACCOUNTS", "TREND_SYNCHRONISED", "TREND_TEXT_CLONES", "TREND_LINK_CONCENTRATION", "TREND_NICK_CLUSTER",
+              "TREND_LOW_TIME_ENTROPY", "TREND_PAID_PROMOTION"),
+    "career": ("CAREER_VIRAL_TEMPLATE", "CAREER_STORY_MARKERS", "CAREER_GENERIC_COMMENTS", "CAREER_GHOST_JOB", "CAREER_FAKE_JOB",
+               "CAREER_OFF_PLATFORM_MOVE", "CAREER_FREE_EMAIL", "CAREER_FEE_REQUEST", "CAREER_CHECK_OR_PAYMENT", "CAREER_DOCUMENT_REQUEST",
+               "CAREER_URGENCY", "CAREER_LOOKALIKE_DOMAIN", "AI_TEXT"),
+    "ads": ("HIDDEN_SPONSORSHIP", "AD_FAKE_URGENCY"),
+    "reviews": ("REVIEW_TEMPLATE_TEXT",),
+    "call_spbf": ("SPBF_REPORTED",),
+    "catfish": ("LOVE_BOMBING", "OFF_PLATFORM_PUSH", "AVOIDS_LIVE_VIDEO", "MILITARY_OR_OVERSEAS_STORY", "FINANCIAL_ASK", "INVESTMENT_PIVOT",
+                "SECRECY", "ISOLATION", "BIO_TEMPLATE", "BOT_LIKE"),
+    "youtube": ("CLICKBAIT_PATTERN", "CLICKBAIT_GAP", "HIDDEN_SPONSOR_READ"),
+    "guru": _MONEY_KINDS + _SHOT_KINDS + ("STATIC_SCARCITY", "EVERGREEN_TIMER", "ORDER_BUMP", "TRIAL_TO_SUBSCRIPTION", "CANCELLATION_FRICTION",
+                                           "REFUND_IMPOSSIBLE_CONDITION", "GUARANTEE_FINE_PRINT", "NO_REFUND", "UPSELL_CHAIN", "SCARCITY_CLAIM",
+                                           "PRICE_ANCHOR_UNSUPPORTED", "PERMANENT_DISCOUNT", "TESTIMONIAL_DUPLICATE", "TESTIMONIAL_TEMPLATE",
+                                           "TESTIMONIAL_BURST", "TESTIMONIAL_UNVERIFIABLE", "TESTIMONIAL_SAME_STUDENT", "TESTIMONIAL_PHOTO_REUSE",
+                                           "AI_HEADSHOT", "SELLS_THE_DREAM", "AFFILIATE_FREE_RESOURCE", "TITLE_MATCH", "RECYCLED_CONTENT"),
+    "deepfake": (),
+}
+MODULE_KINDS_ALL = frozenset(k for ks in MODULE_KINDS.values() for k in ks)
+
 
 def host_of(url: str) -> str:
     try:
@@ -199,6 +229,82 @@ def _check_cross_exam(ce) -> list:
     return errs
 
 
+def check_module_result(m, where="module") -> list:
+    """One module result (smbf_modules.py): status, signals with a stable id, leads that are manual, limits. Evidence, never a verdict."""
+    if not isinstance(m, dict):
+        return [f"{where}: must be an object"]
+    errs = []
+    name = m.get("module")
+    if name not in MODULE_NAMES:
+        return [f"{where}: module must be one of {', '.join(MODULE_NAMES)}"]
+    where = f"module {name}"
+    if m.get("status") not in MODULE_STATUS:
+        errs.append(f"{where}: status must be one of {', '.join(MODULE_STATUS)}")
+    sigs = m.get("signals")
+    if not isinstance(sigs, list):
+        errs.append(f"{where}: signals must be a list")
+        sigs = []
+    if sigs and m.get("status") != "OK":
+        errs.append(f"{where}: a result with status {m.get('status')} must not carry signals")
+    seen = set()
+    for k, s in enumerate(sigs):
+        w = f"{where} signals[{k}]"
+        if not isinstance(s, dict):
+            errs.append(f"{w}: must be an object")
+            continue
+        sid = s.get("id")
+        if not isinstance(sid, str) or not (8 <= len(sid) <= 64) or any(c not in "0123456789abcdef" for c in sid):
+            errs.append(f"{w}: id must be a stable hex id (smbf_mod_common.signal_id)")
+        elif sid in seen:
+            errs.append(f"{w}: duplicate id {sid}")
+        else:
+            seen.add(sid)
+        if s.get("kind") not in MODULE_KINDS[name]:
+            errs.append(f"{w}: kind {s.get('kind')!r} is not a kind of the {name} module")
+        if not is_confidence(s.get("confidence")):
+            errs.append(f"{w}: confidence must be between 0 and 1")
+        mod = s.get("modality")
+        if mod not in (None,) + MODALITIES:
+            errs.append(f"{w}: modality must be null, text or media")
+        if (mod is not None) != str(s.get("kind") or "").startswith("AI_"):
+            errs.append(f"{w}: only AI signals (kind AI_...) carry a modality, and every AI signal needs one")
+        ev = s.get("evidence")
+        if not isinstance(ev, list) or not ev or any(not isinstance(e, str) for e in ev):
+            errs.append(f"{w}: evidence must be a non-empty list of strings")
+        if not isinstance(s.get("note", ""), str):
+            errs.append(f"{w}: note must be a string")
+        bad = FORBIDDEN_AI_KEYS & {str(x).lower() for x in s}
+        if bad:
+            errs.append(f"{w}: module signals are evidence, never a verdict (remove {', '.join(sorted(bad))})")
+    for k, ld in enumerate(m.get("leads") or []):
+        if not isinstance(ld, dict) or not ld.get("label") or not isinstance(ld.get("url_or_plan"), str) or ld.get("manual") is not True:
+            errs.append(f"{where} leads[{k}]: needs a label, a url_or_plan and manual: true (a lead is something a person does)")
+    lim = m.get("limits")
+    if not isinstance(lim, list) or any(not isinstance(x, str) for x in lim):
+        errs.append(f"{where}: limits must be a list of strings")
+    if m.get("data") is not None and not isinstance(m["data"], dict):
+        errs.append(f"{where}: data must be an object")
+    for path, key in _iter_keys(m):
+        if str(key).lower() in SECRET_KEY_NAMES:
+            errs.append(f"{where}: {path} looks like a secret; keys never go into a report")
+        if str(key).lower() in FORBIDDEN_KEYS:
+            errs.append(f"{where}: {path}: SMBF never stores a poster's IP address")
+    return errs
+
+
+def _check_modules(mods) -> list:
+    if not isinstance(mods, list):
+        return ["modules must be a list of module results"]
+    errs, seen = [], set()
+    for i, m in enumerate(mods):
+        errs += check_module_result(m, f"modules[{i}]")
+        name = m.get("module") if isinstance(m, dict) else None
+        if name in seen:
+            errs.append(f"modules[{i}]: module {name} appears twice (one result per module)")
+        seen.add(name)
+    return errs
+
+
 def validate(report) -> list:
     """Return a list of human-readable errors; an empty list means the report is valid."""
     errs = []
@@ -325,7 +431,82 @@ def validate(report) -> list:
     ag = report.get("answer_gate")
     if ag is not None:
         errs += _check_answer_gate(ag)
+    if report.get("modules") is not None:
+        errs += _check_modules(report["modules"])
     for path, key in _iter_keys(report):
         if str(key).lower() in FORBIDDEN_KEYS:
             errs.append(f"{path}: SMBF never stores a poster's IP address (it is not public and is not collected)")
     return errs
+
+
+# ---- the family block (bf.verdict/1) -------------------------------------------------------------------------------------------
+
+FAMILY_SCHEMA = "bf.verdict/1"
+FAMILY_PART_MAX = {"claims": 700, "account": 150, "coordination": 150, "ai_text": 50, "ai_media": 50, "modules": 150}
+_SUBJECT_TO_FAMILY = {"post": "post", "thread": "post", "video": "video", "image": "other", "article": "other", "statement": "claim", "other": "other"}
+_HANDLE = None
+
+
+def _scrub(x) -> str:
+    """Text for the family block: no @handle, e-mail address or IP address leaves SMBF in it (the block is shared between tools)."""
+    import re
+    global _HANDLE
+    if _HANDLE is None:
+        _HANDLE = (re.compile(r"(?<![\w@])@\w{2,30}"), re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b"))
+    out = str(x)
+    out = _HANDLE[1].sub("[email]", out)
+    out = _HANDLE[0].sub("@[handle]", out)
+    return _HANDLE[2].sub("[ip]", out)[:400]
+
+
+def _family_signal(kind, confidence, evidence, note="", modality=None) -> dict:
+    return {"kind": str(kind), "confidence": round(float(confidence), 4), "modality": modality, "evidence": [_scrub(e) for e in evidence or []][:6],
+            "note": _scrub(note)}
+
+
+def family_block(report: dict, version: str | None = None) -> dict:
+    """The bf.verdict/1 projection of a report (docs/shared-rules.md and the family contract): firewall smbf, label null (SMBF has no
+    bands), the parts of the BULLSHIT LEVEL, one finding per judged FACT claim, the signals and the limits. No secret, no @handle,
+    no e-mail address and no IP address is copied into it."""
+    import hashlib
+    import smbf_score
+    lv = smbf_score.level(report)
+    s = report.get("subject") or {}
+    ref = s.get("url") or hashlib.sha256((s.get("title") or s.get("text_excerpt") or "").encode("utf-8")).hexdigest()
+    claims = [c for c in report.get("claims") or [] if isinstance(c, dict)]
+    facts = [c for c in claims if c.get("claim_type") == "FACT"]
+    fetch = report.get("fetch") or {}
+    blocked = "BLOCKED_BY_SITE" in str(fetch.get("source") or "") + str(fetch.get("backend") or "")
+    if blocked:
+        status = "BLOCKED_BY_SITE"
+    elif facts and all(c.get("verdict") == "UNREACHABLE" for c in facts):
+        status = "UNREACHABLE"
+    elif report.get("status") == "DRAFT" or any(not c.get("researched", True) for c in facts):
+        status = "PARTIAL"
+    else:
+        status = "OK"
+    parts = [{"key": p["key"], "part": _scrub(p["part"]), "points": int(p["points"]), "max": FAMILY_PART_MAX.get(p["key"], int(p["points"])),
+              "evidence": [_scrub(e) for e in p.get("evidence") or []][:8]} for p in lv["parts"]]
+    findings = []
+    for n, c in enumerate([c for c in facts if c.get("researched", True)], 1):
+        findings.append({"id": f"F{n}", "kind": "CLAIM", "verdict": c.get("verdict"), "confidence": c.get("confidence"),
+                         "rationale": _scrub(c.get("rationale") or c.get("text") or ""),
+                         "evidence": [{"url": e.get("url"), "source_type": e.get("source_type"), "stance": e.get("stance"),
+                                       "accessed": e.get("accessed") or s.get("retrieved"), "excerpt": _scrub(e.get("excerpt") or "")}
+                                      for e in c.get("evidence") or [] if isinstance(e, dict) and is_http_url(e.get("url"))]})
+    signals = [_family_signal(x.get("signal"), x.get("confidence", 0), x.get("evidence"), x.get("note", ""), x.get("modality"))
+               for x in report.get("ai_signals") or [] if isinstance(x, dict)]
+    signals += [_family_signal(x.get("kind"), x.get("confidence", 0), x.get("evidence"), x.get("note", ""))
+                for k in ("account_signals", "coordination") for x in report.get(k) or [] if isinstance(x, dict)]
+    limits = [_scrub(x) for x in report.get("limitations") or []]
+    for m in report.get("modules") or []:
+        if not isinstance(m, dict):
+            continue
+        signals += [_family_signal(f"{m['module']}:{x['kind']}", x["confidence"], x.get("evidence"), x.get("note", ""), x.get("modality"))
+                    for x in m.get("signals") or []]
+        limits += [_scrub(f"{m['module']}: {x}") for x in m.get("limits") or []]
+    limits += [_scrub(n) for n in lv.get("notes") or []]
+    return {"schema": FAMILY_SCHEMA, "firewall": "smbf", "version": version or RELEASE,
+            "subject": {"type": _SUBJECT_TO_FAMILY.get(s.get("type") or "post", "other"), "ref": ref, "retrieved": s.get("retrieved")},
+            "level": lv["level"], "max": lv["max"], "label": None, "status": status, "parts": parts, "findings": findings,
+            "signals": signals, "limits": list(dict.fromkeys(limits))}

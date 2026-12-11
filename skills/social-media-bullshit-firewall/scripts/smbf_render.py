@@ -47,6 +47,8 @@ T = {
         "ag_unbacked": "Verdicts with no sentence that survived the gate (the verdict stands on nothing the gate could check)",
         "ag_sources": "Sources cited by the gated sentences", "ag_cols": "| id | address | fetched | text came from |",
         "ag_judges": "Judges",
+        "modules": "Modules (evidence from the optional modules, not a verdict)", "mod_status": "Status", "mod_none": "no signals",
+        "mod_leads": "Leads (for a person to do)", "mod_limits": "Limits", "mod_label": "Trend label", "mod_drafts": "FACT claim drafts (not researched yet)",
     },
     "pl": {
         "title": "Raport SMBF", "meme": "Skala memowa z\u0142o\u017cona z nazwanych cz\u0119\u015bci, a nie werdykt.",
@@ -80,6 +82,9 @@ T = {
         "ag_unbacked": "Werdykty bez zdania, kt\u00f3re przesz\u0142o bramk\u0119 (werdykt nie opiera si\u0119 na niczym, co bramka mog\u0142a sprawdzi\u0107)",
         "ag_sources": "\u0179r\u00f3d\u0142a cytowane przez zdania poddane bramce", "ag_cols": "| id | adres | pobrano | sk\u0105d tekst |",
         "ag_judges": "S\u0119dziowie",
+        "modules": "Modu\u0142y (dowody z opcjonalnych modu\u0142\u00f3w, nie werdykt)", "mod_status": "Status", "mod_none": "brak sygna\u0142\u00f3w",
+        "mod_leads": "Tropy (do sprawdzenia przez cz\u0142owieka)", "mod_limits": "Ograniczenia", "mod_label": "Etykieta trendu",
+        "mod_drafts": "Szkice twierdze\u0144 FACT (jeszcze niesprawdzone)",
     },
 }
 TYPE_PL = {"FACT": "FAKT", "OPINION": "OPINIA", "PREDICTION": "PROGNOZA", "SATIRE": "SATYRA", "QUESTION": "PYTANIE"}
@@ -189,6 +194,32 @@ def _answer_gate(ag: dict, t: dict) -> list:
     return L
 
 
+def _modules(mods: list, t: dict) -> list:
+    L = [f"## {t['modules']}", ""]
+    for m in mods:
+        L += [f"### {_cell(m.get('module'))}: {t['mod_status']} {_cell(m.get('status'))}", ""]
+        d = m.get("data") or {}
+        if m.get("module") == "trend" and d.get("label"):
+            smp = d.get("sample") or {}
+            L += [f"**{t['mod_label']}:** {_cell(d['label'])} ({_cell(smp.get('posts'))} posts, {_cell(smp.get('accounts'))} accounts"
+                  + (", low sample" if smp.get("low_sample") else "") + ")", ""]
+        sigs = m.get("signals") or []
+        if sigs:
+            for x in sigs:
+                ev = "; ".join(_cell(e) for e in (x.get("evidence") or []))[:300]
+                L.append(f"- **{_cell(x.get('kind'))}** ({float(x.get('confidence', 0)):.2f}): {ev}" + (f" _{_cell(x.get('note'))}_" if x.get("note") else ""))
+            L.append("")
+        else:
+            L += [t["mod_none"], ""]
+        if d.get("claim_drafts"):
+            L += [f"{t['mod_drafts']}: {len(d['claim_drafts'])}", ""]
+        if m.get("leads"):
+            L += [f"{t['mod_leads']}:", ""] + [f"- {_cell(x.get('label'))}: {_cell(x.get('url_or_plan'), 200)}" for x in m["leads"]] + [""]
+        if m.get("limits"):
+            L += [f"{t['mod_limits']}:", ""] + [f"- {_cell(x)}" for x in m["limits"]] + [""]
+    return L
+
+
 def render(report: dict, lang: str = "en") -> str:
     errs = validate(report)
     if errs:
@@ -291,6 +322,8 @@ def render(report: dict, lang: str = "en") -> str:
         L += smbf_rating.render(report["influencer_rating"], lang=lang).splitlines() + [""]
     L += sig_section(t["account"], report.get("account_signals") or [], "kind")
     L += sig_section(t["coord"], report.get("coordination") or [], "kind")
+    if report.get("modules"):
+        L += _modules(report["modules"], t)
     L += [f"## {t['domains']}", "", POSTER_IP.get(lang, POSTER_IP["en"]), ""]
     for d in report.get("domains") or []:
         r = {**(d.get("whois") or {}), **{k: v for k, v in (d.get("rdap") or {}).items() if v}}

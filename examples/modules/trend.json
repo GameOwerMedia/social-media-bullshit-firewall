@@ -1,0 +1,10 @@
+{
+  "posts": [
+    {"id": "p1", "platform": "x", "handle": "news_fan_1001", "time": "2026-12-01T10:00:00Z", "text": "The Marlowe Bay ferry is cancelled until further notice, the mayor is hiding the truth, read here https://example.com/ferry", "links": ["https://example.com/ferry"], "account_age_days": 6},
+    {"id": "p2", "platform": "x", "handle": "news_fan_1002", "time": "2026-12-01T10:03:00Z", "text": "The Marlowe Bay ferry is cancelled until further notice, the mayor is hiding the truth, read here https://example.com/ferry", "links": ["https://example.com/ferry"], "account_age_days": 5},
+    {"id": "p3", "platform": "x", "handle": "news_fan_1003", "time": "2026-12-01T10:05:00Z", "text": "The Marlowe Bay ferry is cancelled until further notice, the mayor is hiding the truth, read here https://example.com/ferry", "links": ["https://example.com/ferry"], "account_age_days": 8},
+    {"id": "p4", "platform": "x", "handle": "news_fan_1004", "time": "2026-12-01T10:07:00Z", "text": "Ferry to Marlowe Bay cancelled until further notice, the mayor hides the truth, read here https://example.com/ferry", "links": ["https://example.com/ferry"], "account_age_days": 3},
+    {"id": "p5", "platform": "x", "handle": "news_fan_1005", "time": "2026-12-01T10:09:00Z", "text": "The Marlowe Bay ferry is cancelled until further notice, the mayor is hiding the truth, read here https://example.com/ferry", "links": ["https://example.com/ferry"], "account_age_days": 4},
+    {"id": "p6", "platform": "x", "handle": "harbour_watcher", "time": "2026-12-01T09:20:00Z", "text": "Ferry timetable for Marlowe Bay is on the harbour office site, nothing about a cancellation yet.", "account_age_days": 2400}
+  ]
+}

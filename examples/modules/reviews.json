@@ -1,0 +1,9 @@
+{
+  "reviews": [
+    {"id": "r1", "text": "Best purchase ever! Amazing, perfect, highly recommend, five stars!"},
+    {"id": "r2", "text": "Incredible product, life changing, worth every penny. A+++"},
+    {"id": "r3", "text": "Fantastic, awesome, perfect. Must have. Highly recommend to everyone!"},
+    {"id": "r4", "text": "Superb quality, exceeded my expectations, best ever, perfect."},
+    {"id": "r5", "text": "The strap broke after two weeks, but support sent a new one in 3 days. The battery lasts about 9 hours."}
+  ]
+}

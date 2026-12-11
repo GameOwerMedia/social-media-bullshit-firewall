@@ -1,0 +1,9 @@
+{
+  "text": "Join my AI Agency Masterclass! Students make $10,000/month with AI in 30 days. Risk-free. Only 5 spots left, price goes up at midnight. Was $2,997, now $497 today only. No experience needed, 14-day refund policy (conditions apply).",
+  "html": "<html><body><h1>AI Agency Masterclass</h1><p>Only <span id=\"left\">5</span> spots left!</p><a href=\"https://pay.example.com/checkout?aff=sam\">Buy now</a><script>var end = new Date().getTime() + 3600000;</script></body></html>",
+  "testimonials": [
+    {"id": "T1", "name": "Alex P.", "text": "This course changed my life, I now make $12,000 a month and quit my job in 3 weeks, highly recommend!", "date": "2026-11-02"},
+    {"id": "T2", "name": "Chris M.", "text": "This course changed my life, I now make $12,000 a month and quit my job in 3 weeks, highly recommend!", "date": "2026-11-02"}
+  ],
+  "location": "page"
+}

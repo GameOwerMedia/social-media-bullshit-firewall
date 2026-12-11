@@ -1,0 +1,107 @@
+{
+ "schema": "bf.rules/1",
+ "name": "catfish",
+ "version": 1,
+ "owner": "SMBF",
+ "note": "Pattern families of romance and relationship scams (catfish), read from a profile bio and a chat the user supplied. Each family hit is a lead with a confidence, never proof: real people use some of these words, and a scammer can avoid all of them. No face, name, phone or e-mail search is ever made.",
+ "flags": "i",
+ "chat_families": {
+  "LOVE_BOMBING": {
+   "confidence": 0.30, "min_hits": 2, "confidence_many": 0.40, "many_hits": 4,
+   "note": "affection far ahead of the acquaintance",
+   "patterns": [
+    "\\b(?:soul ?mate|meant to be|destiny|love of my life)\\b",
+    "\\bi (?:think i(?:'|\\u2019)m )?(?:love|am falling for) you\\b",
+    "\\bnever (?:felt|met anyone) (?:this|like you)\\b",
+    "\\bmy (?:queen|angel|princess|darling)\\b",
+    "\\bmarry you\\b",
+    "\\bwant to spend (?:my|the rest of my) life\\b"
+   ]
+  },
+  "OFF_PLATFORM_PUSH": {
+   "confidence": 0.40, "min_hits": 1,
+   "note": "moves the talk to a channel with no platform safeguards",
+   "patterns": [
+    "\\b(?:whats ?app|telegram|signal|hangouts|viber|wechat|kik)\\b",
+    "\\b(?:text|call|email) me (?:on|at)\\b",
+    "\\bmy (?:number|whatsapp|email) is\\b",
+    "\\bthis (?:app|site) is (?:not safe|boring|full of)\\b"
+   ]
+  },
+  "AVOIDS_LIVE_VIDEO": {
+   "confidence": 0.40, "min_hits": 1,
+   "note": "always a reason not to be seen live",
+   "patterns": [
+    "\\b(?:my )?(?:camera|webcam|phone) (?:is )?(?:broken|not working|doesn(?:'|\\u2019)t work|cracked)\\b",
+    "\\b(?:can(?:'|\\u2019)?t|cannot|unable to) (?:do|make|have) (?:a )?video (?:call|chat)\\b",
+    "\\bbad (?:connection|signal|internet) (?:here|for video)\\b",
+    "\\bno (?:wifi|signal|camera) (?:here|on the (?:rig|ship|base))\\b",
+    "\\bvideo call (?:later|another time|next week)\\b"
+   ]
+  },
+  "MILITARY_OR_OVERSEAS_STORY": {
+   "confidence": 0.30, "min_hits": 1,
+   "note": "a story that explains absence, distance and the need for help",
+   "patterns": [
+    "\\b(?:deployed|on deployment|peacekeeping|un mission|army officer|navy officer|us army|military engineer)\\b",
+    "\\b(?:oil rig|offshore platform|on a ship|at sea|overseas (?:contract|project)|working abroad)\\b",
+    "\\b(?:widow(?:er)?|single (?:dad|father|mother)|lost my (?:wife|husband))\\b"
+   ]
+  },
+  "FINANCIAL_ASK": {
+   "confidence": 0.60, "min_hits": 1,
+   "note": "a request for money or something that can be turned into money",
+   "patterns": [
+    "\\b(?:send|wire|transfer|lend|loan) (?:me )?(?:some )?(?:money|funds|\\$\\s?\\d+|\\d+ ?(?:usd|eur|pln))",
+    "\\b(?:gift ?cards?|western union|moneygram|bitcoin|crypto wallet|steam cards?)\\b",
+    "\\bneed (?:money|funds|help paying) (?:for|to)\\b",
+    "\\b(?:customs|visa|ticket|hospital|medical|lawyer|clearance) (?:fee|fees|bill|costs?|payment)\\b",
+    "\\bcan you (?:help|cover|pay)\\b.{0,40}\\b(?:money|fee|bill|ticket|rent)\\b"
+   ]
+  },
+  "INVESTMENT_PIVOT": {
+   "confidence": 0.50, "min_hits": 1,
+   "note": "the romance turns into an investment tip",
+   "patterns": [
+    "\\b(?:investment|trading) (?:platform|app|site|opportunity)\\b",
+    "\\bguaranteed (?:returns?|profit)\\b",
+    "\\b(?:my )?(?:uncle|aunt|friend|mentor) (?:is a )?(?:trader|broker|analyst)\\b",
+    "\\b(?:forex|crypto trading|double your money|low risk,? high return)\\b"
+   ]
+  },
+  "SECRECY": {
+   "confidence": 0.30, "min_hits": 1,
+   "note": "asks you to keep the relationship or the money secret",
+   "patterns": [
+    "\\b(?:don(?:'|\\u2019)t|do not) tell (?:your|anyone|them)\\b",
+    "\\bour (?:little )?secret\\b",
+    "\\b(?:keep|stay) (?:this|it) (?:between us|private|secret)\\b"
+   ]
+  },
+  "ISOLATION": {
+   "confidence": 0.30, "min_hits": 1,
+   "note": "pulls you away from the people who could warn you",
+   "patterns": [
+    "\\b(?:your )?(?:friends|family) (?:are|is) (?:jealous|against us|wrong about me)\\b",
+    "\\bthey (?:don(?:'|\\u2019)t|will never) understand (?:us|me)\\b",
+    "\\b(?:don(?:'|\\u2019)t|do not) listen to (?:your )?(?:family|friends|them)\\b",
+    "\\bstop (?:talking|speaking) to\\b"
+   ]
+  }
+ },
+ "combine": {
+  "anchor_family": "FINANCIAL_ASK", "min_other_families": 2, "anchor_confidence": 0.80,
+  "note": "a money request together with two other families is the classic shape; the single-family confidences stay as they are"
+ },
+ "bio_templates": [
+  {"id": "BIO_SERVICE_ABROAD", "weight": 0.20, "pattern": "\\b(?:us army|navy|military|oil (?:rig|and gas)|offshore|un peacekeeper|engineer (?:abroad|overseas))\\b", "note": "a job that explains being far away"},
+  {"id": "BIO_WIDOWED_PARENT", "weight": 0.20, "pattern": "\\b(?:widow(?:er)?|single (?:dad|father|mom|mother)|raising (?:my|a) (?:son|daughter) alone)\\b", "note": "a sympathetic backstory in one line"},
+  {"id": "BIO_SERIOUS_ONLY", "weight": 0.15, "pattern": "\\b(?:serious relationship only|no games|honest (?:and|&) (?:loyal|caring)|god[- ]fearing|looking for (?:my )?(?:soul ?mate|queen|king))\\b", "note": "stock dating-profile wording"},
+  {"id": "BIO_OFF_PLATFORM", "weight": 0.25, "pattern": "\\b(?:(?:text|message|add) me on (?:whats ?app|telegram|signal)|my (?:whatsapp|telegram) is)\\b", "note": "a contact on another channel in the bio"},
+  {"id": "BIO_INVESTOR_FLEX", "weight": 0.25, "pattern": "\\b(?:crypto|forex|bitcoin) (?:investor|trader|mentor)\\b|\\bfinancial freedom\\b|\\bpassive income\\b", "note": "trading or investing as the personality"}
+ ],
+ "bio_cap": 0.40,
+ "redact": {
+  "note": "excerpts are redacted by default: e-mail addresses, phone numbers, links, @handles and the profile name are replaced; the pattern words stay"
+ }
+}

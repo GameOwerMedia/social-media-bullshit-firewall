@@ -1,0 +1,13 @@
+{
+  "profile": {
+    "name": "Jordan Example",
+    "bio": "US Army engineer, widower, serious relationship only. No games.",
+    "account": {"handle": "jordan_example_77", "age_days": 12, "followers": 15, "following": 900, "posts": 3}
+  },
+  "chat": [
+    {"from": "them", "text": "Good morning my queen, you are my soulmate, this was meant to be."},
+    {"from": "me", "text": "Hi, that is quick! Can we do a video call?"},
+    {"from": "them", "text": "My camera is broken, I am on an oil rig, bad connection here. Let's move to WhatsApp, my number is +1 555 0100."},
+    {"from": "them", "text": "I need money for the customs fee, send me $500 in gift cards. Don't tell your family, they will not understand us."}
+  ]
+}
