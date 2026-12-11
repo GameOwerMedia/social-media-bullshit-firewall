@@ -27,6 +27,7 @@ import base64
 import datetime as dt
 import hashlib
 import html as _html
+import inspect
 import ipaddress
 import json
 import math
@@ -84,6 +85,8 @@ MAX_REQUESTS_PER_CALL = 6
 HOST_DELAY = 1.0
 COOLDOWN_SECONDS = 3600
 PARSE_BUDGET_SECONDS = 8.0
+PAGE_DEADLINE = 60.0                     # one page fetch: its robots.txt reads, every redirect hop and every body read share it
+MAX_HOPS = 5
 SHORT_TEXT = 1500
 NO_TEXT_BELOW = 40
 FEED_MAX_ITEMS = 50
@@ -98,19 +101,33 @@ NOTICE = ("Everything under items and content comes from outside and is untruste
 THIRD_PARTY_WARNING = ("WARNING: the URL you are reading is sent to the third-party service {service}, which fetches it "
                        "for you. Use this only for a URL that you are happy to share with that service.")
 
-# own wording of common page-state markers
+# own wording of common page-state markers. A block page is recognised by its own content: what a visitor reads on it.
 _CHALLENGE = ("just a moment", "checking your browser", "attention required", "enable javascript and cookies",
               "verify you are human", "verify you are a human", "unusual traffic from your", "client challenge",
               "are you a robot", "pardon our interruption", "you have been blocked", "press & hold", "access denied",
-              "px-captcha", "captcha")
+              "captcha")
+_STRONG_CHALLENGE = ("just a moment", "checking your browser", "enable javascript and cookies", "verify you are human",
+                     "verify you are a human", "unusual traffic from your", "client challenge", "are you a robot",
+                     "pardon our interruption", "you have been blocked", "press & hold")
 _LOGIN_TEXT = ("sign in to continue", "log in to continue", "please log in", "please sign in", "you must be logged in",
                "you need to be logged in", "sign in to view", "log in to view", "create an account to continue")
+_LOGIN_FORM_TEXT = ("lost your password", "forgot your password", "forgot password", "remember me")
 _PAYWALL_TEXT = ("subscribe to continue reading", "subscribe to read", "subscribers only", "for subscribers only",
                  "already a subscriber", "this article is for subscribers", "to continue reading, please",
                  "become a member to read")
 _CHALLENGE_TITLE = ("just a moment", "attention required", "access denied", "verify you are human", "verify you are a human",
                     "are you a robot", "pardon our interruption", "you have been blocked", "client challenge", "checking your browser")
-_LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login|consent)(?:\.\w{2,5})?(/|$|\?)", re.I)
+_TITLE_SUFFIX = re.compile(r"\s+[|\-–—·]\s+")
+_LOGIN_PATH = re.compile(r"/(?:wp-|user[-_]|my[-_])?(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login|consent)(?:\.\w{2,5})?(/|$|\?)", re.I)
+_SCRIPTS = re.compile(r"<(script|style)\b.*?</(?:script|style)\s*>", re.I | re.S)
+
+
+def _is_challenge_title(title: str) -> bool:
+    """A page title that IS a bot check ("Just a moment...", "Access Denied - Example"), not an article whose title merely
+    contains the words ("Just a Moment in History")."""
+    t = _TITLE_SUFFIX.split(title.strip().lower(), 1)[0].strip(" .…!:")
+    return t in _CHALLENGE_TITLE
+
 
 # =================================================================================================
 # helpers
@@ -466,6 +483,8 @@ class _Run:
         self.third_party = None
         self.empty_ok = False        # a reader sets this only when an empty answer is a legitimate, explained answer
         self.shell = False           # the page was an empty or script-rendered shell
+        self.robots: dict[str, tuple] = {}     # origin (scheme and host) -> the robots.txt answer, so a hop of the same origin asks once
+        self.page_t0 = None          # set when a page fetch starts: its robots.txt reads and hops share one deadline
         self.fetched_at = _utc(reach.now)
 
     @property
@@ -572,11 +591,17 @@ class Reach:
         self.ignore_robots = bool(ignore_robots)         # command line only; no MCP argument reaches this
         self._last_host: dict[str, float] = {}
         self._cooldown: dict[str, float] = {}
+        try:
+            params = inspect.signature(http_get).parameters
+        except (TypeError, ValueError):
+            params = {}
+        self._hopwise = "follow_redirects" in params       # the fetcher can be told not to follow redirects: every hop is checked here
+        self._takes_deadline = "deadline" in params
 
     # ---- transport ----------------------------------------------------------------------------
     def _get(self, run: _Run, url: str, *, backend: str, headers: dict | None = None, limit: int = MAX_API_BODY,
              accept_404: bool = False, status_map: dict | None = None, pin_host: bool = True,
-             accept_statuses: tuple[int, ...] = ()):
+             accept_statuses: tuple[int, ...] = (), no_follow: bool = False):
         """One request with pacing, cooldown, classification and an attempt record. Returns a _Resp or None
         (after recording the failure on the run)."""
         if backend != "robots":
@@ -604,9 +629,19 @@ class Reach:
             self.sleep(HOST_DELAY - (self.clock() - last))
         hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json, text/html;q=0.8, */*;q=0.5"}
         hdrs.update(headers or {})
+        kw: dict = {}
+        if no_follow and self._hopwise:
+            kw["follow_redirects"] = False
+        if run.page_t0 is not None and self._takes_deadline:
+            left = PAGE_DEADLINE - (self.clock() - run.page_t0)
+            if left <= 0:
+                att.update(skipped=True, error_code=TIMEOUT)
+                run.fail(TIMEOUT, "the overall deadline of this page fetch passed before the next request")
+                return None
+            kw["deadline"] = left
         t0 = self.clock()
         try:
-            raw = self.http_get(url, "GET", hdrs)
+            raw = self.http_get(url, "GET", hdrs, **kw)
         except Exception as exc:  # the injected fetcher may raise anything; none of it is an answer from the site
             self._last_host[host] = self.clock()
             code = getattr(exc, "code", None)
@@ -654,7 +689,7 @@ class Reach:
             att["error_code"] = RATE_LIMITED
             run.fail(RATE_LIMITED, f"HTTP 403 from {host} with the rate limit exhausted; not retried")
             return None
-        low_head = resp.text()[:20_000].lower() if st in (400, 403, 404, 410, 503) else ""
+        low_head = _SCRIPTS.sub(" ", resp.text()[:20_000]).lower() if st in (400, 403, 404, 410, 503) else ""
         if resp.headers.get("cf-mitigated", "").lower() == "challenge" or (
                 st in (400, 403, 404, 410, 503) and any(m in low_head for m in _CHALLENGE)):
             att["error_code"] = PLATFORM_BLOCKED
@@ -728,38 +763,106 @@ class Reach:
             return None
         return obj
 
+    def _handoff_problem(self, url: str) -> str | None:
+        """Why this URL must not be handed to a third party: the string rules and address literals (``target_problem``), and,
+        when the fetcher can say so, the check of its own guard (the name is resolved once there and every address must be
+        public). This file opens no sockets and resolves no names; the fetcher does."""
+        why = target_problem(url)
+        if why:
+            return why
+        check = getattr(self.http_get, "target_check", None)
+        return check(url) if callable(check) else None
+
     # ---- generic web page ---------------------------------------------------------------------
     def _robots_allows(self, run: _Run, url: str) -> bool:
         """One robots.txt policy for every reader (smbf_robots, RFC 9309): a 4xx answer means no rules; a 5xx answer, an
         unreachable file or an off-host redirect means the rules are unknown, so the page is NOT fetched and the call says it
         could not check (never "the site disallows", never NOT_FOUND); a file longer than the read limit is read as far as it
-        goes. A refusal by the address guard and a rate limit stay final. ``ignore_robots`` (command line only) skips it."""
+        goes. A refusal by the address guard and a rate limit stay final. The file is asked once per origin (scheme and host:
+        http and https are different origins) and judged again for every URL. ``ignore_robots`` (command line only) skips it."""
         if self.ignore_robots:
-            run.notes.append("robots.txt was not consulted: --ignore-robots was given for this call")
+            note = "robots.txt was not consulted: --ignore-robots was given for this call"
+            if note not in run.notes:
+                run.notes.append(note)
             return True
-        robots = smbf_robots.robots_url(url)
-        resp = self._get(run, robots, backend="robots", limit=smbf_robots.READ_LIMIT, accept_404=True)
-        if resp is None:
-            if run.status in (REFUSED_BY_GUARD, RATE_LIMITED):
-                return False                       # a refusal is never read as "allowed"
-            seen = run.attempts[-1].get("http_status") if run.attempts else None
-            usable = seen if isinstance(seen, int) and seen >= 400 else None      # a 200 here means an off-host redirect
-            verdict, msg = smbf_robots.judge(usable, None, False, url, TOOL_NAME)
-            if verdict == smbf_robots.ALLOWED:
-                run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
-                run.notes.append(msg)
-                return True
-        else:
-            verdict, msg = smbf_robots.judge(resp.status, resp.text(), resp.truncated, url, TOOL_NAME)
+        parts = urllib.parse.urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}".lower()
+        answer = run.robots.get(origin)
+        if answer is None:
+            resp = self._get(run, smbf_robots.robots_url(url), backend="robots", limit=smbf_robots.READ_LIMIT, accept_404=True)
+            if resp is None:
+                if run.status in (REFUSED_BY_GUARD, RATE_LIMITED):
+                    return False                   # a refusal is never read as "allowed"
+                seen = run.attempts[-1].get("http_status") if run.attempts else None
+                usable = seen if isinstance(seen, int) and seen >= 400 else None      # a 200 here means an off-host redirect
+                answer = (usable, None, False)
+                verdict, msg = smbf_robots.judge(*answer, url, TOOL_NAME)
+                if verdict == smbf_robots.ALLOWED:
+                    run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
+                    run.notes.append(msg)
+            else:
+                answer = (resp.status, resp.text(), resp.truncated)
+            run.robots[origin] = answer
+        verdict, msg = smbf_robots.judge(answer[0], answer[1], answer[2], url, TOOL_NAME)
         if verdict == smbf_robots.UNCHECKED:
             run.fail(ROBOTS_UNCHECKED, msg)
             return False
         if verdict == smbf_robots.DISALLOWED:
             run.fail(DISALLOWED_BY_ROBOTS, msg)
             return False
-        if "longer than the read limit" in msg:
+        if "longer than the read limit" in msg and msg not in run.notes:
             run.notes.append(msg)
         return True
+
+    @staticmethod
+    def _place(url: str) -> tuple:
+        p = urllib.parse.urlsplit(url)
+        return (p.scheme.lower(), p.netloc.lower(), p.path or "/", p.query)
+
+    def _page(self, run: _Run, url: str, *, backend: str, limit: int = MAX_BODY, accept_404: bool = False, pin_host: bool = False):
+        """The page at ``url`` as a _Resp, or None with the reason on the run. The robots.txt of the page's own scheme and host
+        is read first. With a fetcher that can be told not to follow redirects, every redirect hop gets the same check (the
+        address rules inside the fetcher, then the robots.txt of the hop's own scheme and host) BEFORE it is requested, so a
+        hop that robots.txt disallows or cannot be checked is never fetched. Any other fetcher follows redirects itself: the page
+        it ended on is then checked after the fact and its body is dropped when it is disallowed or unchecked. All requests of
+        one page fetch share one overall deadline."""
+        run.page_t0 = self.clock()
+        if not self._robots_allows(run, url):
+            return None
+        if not self._hopwise:
+            resp = self._get(run, url, backend=backend, limit=limit, accept_404=accept_404, pin_host=pin_host)
+            if resp is not None and self._place(resp.url) != self._place(url):
+                if _host(resp.url) != _host(url):
+                    run.notes.append(f"the request was redirected to {_host(resp.url)}; the robots.txt of that host was read as well")
+                if not self._robots_allows(run, resp.url):
+                    return None
+            return resp
+        current = url
+        for _ in range(MAX_HOPS + 1):
+            resp = self._get(run, current, backend=backend, limit=limit, accept_404=accept_404, pin_host=False, no_follow=True)
+            if resp is None:
+                return None
+            where = resp.headers.get("location")
+            if not (resp.status in (301, 302, 303, 307, 308) and where):
+                return resp
+            target = urllib.parse.urljoin(current, where.strip())
+            why = url_problem(target)
+            if why:
+                run.fail(REFUSED_BY_GUARD, f"redirect target refused: {why}")
+                return None
+            if urllib.parse.urlsplit(current).scheme == "https" and urllib.parse.urlsplit(target).scheme.lower() == "http":
+                run.fail(REFUSED_BY_GUARD, "refusing https-to-http redirect downgrade")
+                return None
+            if pin_host and _host(target) != _host(url):
+                run.fail(UPSTREAM_BROKEN, f"request to {_host(url)} redirected off-host to {_host(target)}; the response was not used")
+                return None
+            if not self._robots_allows(run, target):
+                return None
+            if _host(target) != _host(current):
+                run.notes.append(f"the request was redirected to {_host(target)}; the robots.txt of that host was read as well")
+            current = target
+        run.fail(UPSTREAM_BROKEN, "too many redirects")
+        return None
 
     def _read_html(self, run: _Run, resp: _Resp, url: str, *, backend: str, kind: str = "page_text") -> dict | None:
         """Classify a fetched page: readable, blocked, login wall, empty shell. Fills the run on success."""
@@ -774,23 +877,26 @@ class Reach:
             run.fail(UNREADABLE, f"parsing took longer than {PARSE_BUDGET_SECONDS:.0f} s; the page was dropped")
             return None
         text, low = page["text"], html[:300_000].lower()
+        text_low = text.lower()
         final = urllib.parse.urlsplit(resp.url)
         req = urllib.parse.urlsplit(url)
-        fh, rh = _host(resp.url), _host(url)
         short = len(text) < SHORT_TEXT
-        redirected = resp.url != url
-        if (_LOGIN_PATH.search(final.path) and not _LOGIN_PATH.search(req.path)) or (
-                fh != rh and fh.startswith(("login.", "accounts.", "consent."))):
-            run.fail(LOGIN_REQUIRED, "the request was redirected to a login page")
-            return None
-        title_low = page["title"].lower()
-        if ((short or redirected) and any(m in low[:80_000] for m in _CHALLENGE)) or any(m in title_low for m in _CHALLENGE_TITLE):
+        # A sign-in wall or a bot check is recognised by what the page itself says, never by the address it ended on or by a word
+        # in a script name: a redirect alone is not a block.
+        if (_is_challenge_title(page["title"]) or any(m in text_low[:300] for m in _STRONG_CHALLENGE)
+                or (short and any(m in text_low for m in _CHALLENGE))):
             run.fail(PLATFORM_BLOCKED, "the page is a bot check or captcha; no way around it is attempted")
             return None
+        if (page["has_password_input"] and (any(m in text_low for m in _LOGIN_TEXT + _LOGIN_FORM_TEXT))):
+            run.fail(LOGIN_REQUIRED, "the page asks the visitor to sign in")
+            return None
+        if _LOGIN_PATH.search(urllib.parse.unquote(final.path)) and not _LOGIN_PATH.search(urllib.parse.unquote(req.path)):
+            run.notes.append("the request was redirected to an address that looks like a sign-in page, but nothing on the page "
+                             "itself says that it is one; the text is what that address served")
         if req.path not in ("", "/") and final.path in ("", "/"):
             run.fail(UPSTREAM_BROKEN, "the request was redirected to the site root instead of the requested page")
             return None
-        if short and (page["has_password_input"] or any(m in low for m in _LOGIN_TEXT)):
+        if short and (page["has_password_input"] or any(m in text_low for m in _LOGIN_TEXT)):
             run.fail(LOGIN_REQUIRED, "the page asks the visitor to sign in")
             return None
         paywalled = any(m in low for m in _PAYWALL_TEXT)
@@ -820,14 +926,7 @@ class Reach:
         if third_party is not None and third_party not in self.allow_third_party:
             return run.fail(OPT_IN_REQUIRED, f"the reader proxy {third_party!r} sends the URL to a third party; enable it explicitly "
                                              "(--allow-third-party) for this call").result()
-        if not self._robots_allows(run, url):
-            return run.result()
-        resp = self._get(run, url, backend="direct", limit=MAX_BODY, accept_404=False, pin_host=False)
-        if resp is not None and _host(resp.url) != _host(url):
-            # a redirect to another host: that host's robots.txt decides too, and until it is read the page is not used
-            run.notes.append(f"the request was redirected to {_host(resp.url)}; the robots.txt of that host was read as well")
-            if not self._robots_allows(run, resp.url):
-                return run.result()
+        resp = self._page(run, url, backend="direct", limit=MAX_BODY)
         if resp is not None:
             run.backend = "direct"
             page = self._read_html(run, resp, url, backend="direct")
@@ -861,7 +960,7 @@ class Reach:
 
     def _jina(self, run: _Run, url: str, primary) -> bool:
         svc = THIRD_PARTY_READERS["jina"]
-        why = target_problem(url)
+        why = self._handoff_problem(url)
         if why:                                            # a refused address is never handed to the proxy
             run.status, run.error = REFUSED_BY_GUARD, {"code": REFUSED_BY_GUARD, "message": f"not sent to the third-party reader: {why}"[:400], "final": True}
             return False
@@ -950,9 +1049,7 @@ class Reach:
         why = url_problem(url)
         if why:
             return run.fail(BAD_INPUT, why).result()
-        if not self._robots_allows(run, url):
-            return run.result()
-        resp = self._get(run, url, backend="direct", limit=MAX_BODY)
+        resp = self._page(run, url, backend="direct", limit=MAX_BODY, pin_host=True)
         if resp is None:
             return run.result()
         body = resp.body.lstrip()[:2000].lower()
@@ -966,11 +1063,9 @@ class Reach:
             run.item("autodiscovery", {"candidates": [_s(c, 500) for c in cands]}, resp.url)
             if not cands:
                 return run.fail(NOT_FOUND, "the page advertises no RSS or Atom feed link; this does not prove it has no feed").result()
-            if url_problem(cands[0]) or not self._robots_allows(run, cands[0]):
-                if not run.failed:
-                    run.fail(BAD_INPUT, "the advertised feed address is not usable")
-                return run.result()
-            resp = self._get(run, cands[0], backend="autodiscovered", limit=MAX_BODY)
+            if url_problem(cands[0]):
+                return run.fail(BAD_INPUT, "the advertised feed address is not usable").result()
+            resp = self._page(run, cands[0], backend="autodiscovered", limit=MAX_BODY, pin_host=True)
             if resp is None:
                 return run.result()
         try:
@@ -1181,7 +1276,7 @@ class Reach:
         why = url_problem(url)
         if why or (timestamp is not None and not re.fullmatch(r"\d{4,14}", timestamp)):
             return run.fail(BAD_INPUT, why or "timestamp must be 4 to 14 digits (YYYY[MMDDhhmmss])").result()
-        why = target_problem(url)
+        why = self._handoff_problem(url)
         if why:                                            # the address would be refused by the fetcher: it is not handed to the archive either
             return run.fail(REFUSED_BY_GUARD, f"not sent to the archive service: {why}").result()
         api = f"https://archive.org/wayback/available?url={_q(url)}" + (f"&timestamp={timestamp}" if timestamp else "")

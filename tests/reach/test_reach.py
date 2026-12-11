@@ -131,9 +131,13 @@ def test_web_login_redirect_is_login_required():
 
 def test_web_long_login_home_and_challenge_redirects_are_not_ok():
     long_text = "<html><body><p>" + "word " * 500 + "</p></body></html>"
+    wall = ("<html><body><form><p>" + "word " * 500 + "</p><p>Please sign in to continue.</p><input type='password' name='p'></form></body></html>")
     for dest in ("https://news.example.com/i/flow/login", "https://news.example.com/auth/sso"):
+        net = FakeNet().add(ROBOTS, 404, "").add(PAGE, 200, wall, {"content-type": "text/html"}, final_url=dest)
+        assert mk(net)[0].web(PAGE)["status"] == "LOGIN_REQUIRED", dest            # the page itself says it is a sign-in wall
         net = FakeNet().add(ROBOTS, 404, "").add(PAGE, 200, long_text, {"content-type": "text/html"}, final_url=dest)
-        assert mk(net)[0].web(PAGE)["status"] == "LOGIN_REQUIRED", dest
+        res = mk(net)[0].web(PAGE)
+        assert res["status"] == "OK" and any("nothing on the page itself says" in n for n in res["notes"]), dest      # a redirect alone is not a block
     net = FakeNet().add(ROBOTS, 404, "").add(PAGE, 200, long_text, {"content-type": "text/html"}, final_url="https://news.example.com/")
     assert mk(net)[0].web(PAGE)["status"] == "UPSTREAM_BROKEN"
     long_chl = "<html><body><p>Just a moment... " + "word " * 500 + "</p></body></html>"
@@ -1294,11 +1298,32 @@ def test_a_long_page_titled_as_a_bot_check_is_not_returned_as_an_article():
     assert check_envelope(mk(web_net(page_body=prose))[0].web(PAGE))["status"] == "OK"
 
 
-def test_a_redirect_to_a_login_php_page_is_a_login_wall_even_when_it_is_long():
-    long_text = "<html><body><p>" + "word " * 500 + "</p></body></html>"
-    for dest in ("https://news.example.com/login.php", "https://news.example.com/signin.aspx?next=/harbour"):
-        net = FakeNet().add(ROBOTS, 404, "").add(PAGE, 200, long_text, {"content-type": "text/html"}, final_url=dest)
+def test_a_login_form_on_a_long_page_that_a_redirect_led_to_is_a_login_wall():
+    form = ("<html><body><form><p>" + "word " * 500 + "</p><input type='password' name='pwd'><p><a href='/lost'>Lost your password?</a></p></form></body></html>")
+    for dest in ("https://news.example.com/wp-login.php", "https://news.example.com/login%2Ephp", "https://news.example.com/signin.aspx?next=/harbour"):
+        net = FakeNet().add(ROBOTS, 404, "").add(PAGE, 200, form, {"content-type": "text/html"}, final_url=dest)
         assert mk(net)[0].web(PAGE)["status"] == "LOGIN_REQUIRED", dest
+    plain = "<html><body><p>" + "word " * 500 + "</p></body></html>"
+    for dest in ("https://news.example.com/wp-login.php", "https://news.example.com/login%2Ephp"):
+        net = FakeNet().add(ROBOTS, 404, "").add(PAGE, 200, plain, {"content-type": "text/html"}, final_url=dest)
+        res = mk(net)[0].web(PAGE)
+        assert res["status"] == "OK" and any("looks like a sign-in page" in n for n in res["notes"]), dest
+
+
+def test_a_title_that_contains_a_bot_check_phrase_inside_a_longer_title_is_not_a_block():
+    body = "<html><head><title>Access Denied: how the court ruled on the harbour dispute</title></head><body><p>" + "word " * 500 + "</p></body></html>"
+    assert check_envelope(mk(web_net(page_body=body))[0].web(PAGE))["status"] == "OK"
+    body = "<html><head><title>Just a Moment in History</title></head><body><p>" + "word " * 500 + "</p></body></html>"
+    assert check_envelope(mk(web_net(page_body=body))[0].web(PAGE))["status"] == "OK"
+    body = "<html><head><title>Access Denied - example.org</title></head><body><p>" + "word " * 500 + "</p></body></html>"
+    assert check_envelope(mk(web_net(page_body=body))[0].web(PAGE))["status"] == "PLATFORM_BLOCKED"
+
+
+def test_a_word_in_a_script_name_does_not_make_a_page_a_bot_check():
+    body = ("<html><head><title>Harbour news</title><script src='/static/captcha-lib.js'></script></head><body><p>" + "word " * 20 +
+            "</p></body></html>")
+    res = check_envelope(mk(web_net(page_body=body))[0].web(PAGE))
+    assert res["status"] == "OK"
 
 
 @pytest.mark.parametrize("target", ["http://169.254.169.254/latest/meta-data/", "http://127.0.0.1/", "http://[::1]/x", "http://10.0.0.5:80/a?b=1", "http://192.168.1.1/",

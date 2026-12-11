@@ -1,0 +1,147 @@
+"""The page and feed readers check every redirect hop against the robots.txt of the hop's own scheme and host BEFORE it is
+requested, share one deadline between the robots.txt reads and the hops of one page, and hand no URL to a third party that the
+guard of the fetcher would refuse. Offline: a fake fetcher that can be told not to follow redirects."""
+from __future__ import annotations
+
+import pytest
+
+import smbf_reach as cr
+from reach_helpers import Clock, FakeNet, Resp, now
+
+ARTICLE = ("<html><head><title>Harbour</title></head><body><p>" + "The harbour council met on a cold morning. " * 40 + "</p></body></html>")
+HTML = {"content-type": "text/html"}
+
+
+class Hopwise:
+    """routes: url -> (status, headers, body). A 3xx answer carries a Location header. Records every request and its keywords."""
+
+    def __init__(self, routes):
+        self.routes, self.calls, self.kw = dict(routes), [], []
+
+    def __call__(self, url, method="GET", headers=None, *, follow_redirects=True, deadline=None):
+        self.calls.append(url)
+        self.kw.append({"follow_redirects": follow_redirects, "deadline": deadline})
+        status, hdrs, body = self.routes.get(url, (404, {}, ""))
+        return Resp(status, body, hdrs, url)
+
+
+def mk(net, **kw):
+    clk = Clock()
+    kw.setdefault("env", {})
+    return cr.Reach(net, now=now, clock=clk, sleep=clk.sleep, **kw), clk
+
+
+def test_a_redirect_from_http_to_https_is_checked_against_the_https_robots_txt():
+    net = Hopwise({"http://a.example/robots.txt": (404, {}, ""), "http://a.example/private": (301, {"location": "https://a.example/private"}, ""),
+                   "https://a.example/robots.txt": (200, {}, "User-agent: *\nDisallow: /private\n"),
+                   "https://a.example/private": (200, HTML, ARTICLE)})
+    res = mk(net)[0].web("http://a.example/private")
+    assert res["status"] == "DISALLOWED_BY_ROBOTS" and res["content"] == []
+    assert "https://a.example/private" not in net.calls and "https://a.example/robots.txt" in net.calls
+
+
+def test_a_redirect_to_another_path_of_the_same_host_is_checked_against_the_same_rules():
+    net = Hopwise({"https://a.example/robots.txt": (200, {}, "User-agent: *\nDisallow: /private\n"),
+                   "https://a.example/go": (302, {"location": "/private/story"}, ""), "https://a.example/private/story": (200, HTML, ARTICLE)})
+    res = mk(net)[0].web("https://a.example/go")
+    assert res["status"] == "DISALLOWED_BY_ROBOTS" and net.calls == ["https://a.example/robots.txt", "https://a.example/go"]
+
+
+def test_a_feed_that_redirects_to_a_disallowed_path_is_not_read():
+    net = Hopwise({"https://a.example/robots.txt": (200, {}, "User-agent: *\nDisallow: /private\n"),
+                   "https://a.example/feed": (301, {"location": "/private/feed.xml"}, ""),
+                   "https://a.example/private/feed.xml": (200, {"content-type": "application/rss+xml"}, "<rss/>")})
+    res = mk(net)[0].feed("https://a.example/feed")
+    assert res["status"] == "DISALLOWED_BY_ROBOTS" and "https://a.example/private/feed.xml" not in net.calls
+
+
+def test_a_hop_whose_robots_txt_cannot_be_read_is_not_requested():
+    net = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/x": (302, {"location": "https://b.example/y"}, ""),
+                   "https://b.example/robots.txt": (503, {}, "down"), "https://b.example/y": (200, HTML, ARTICLE)})
+    res = mk(net)[0].web("https://a.example/x")
+    assert res["status"] == "ROBOTS_UNCHECKED" and "https://b.example/y" not in net.calls
+
+
+def test_an_allowed_chain_is_read_and_each_origin_asks_for_its_robots_txt_once():
+    net = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/one": (302, {"location": "/two"}, ""),
+                   "https://a.example/two": (302, {"location": "https://b.example/three"}, ""), "https://b.example/robots.txt": (404, {}, ""),
+                   "https://b.example/three": (200, HTML, ARTICLE)})
+    res = mk(net)[0].web("https://a.example/one")
+    assert res["status"] == "OK" and res["items"][0]["data"]["final_url"] == "https://b.example/three"
+    assert net.calls == ["https://a.example/robots.txt", "https://a.example/one", "https://a.example/two", "https://b.example/robots.txt",
+                         "https://b.example/three"]
+    assert [k["follow_redirects"] for u, k in zip(net.calls, net.kw) if not u.endswith("/robots.txt")] == [False] * 3
+
+
+def test_ignore_robots_still_walks_the_chain_hop_by_hop_without_asking_for_robots_txt():
+    net = Hopwise({"https://a.example/one": (302, {"location": "/two"}, ""), "https://a.example/two": (200, HTML, ARTICLE)})
+    res = mk(net, ignore_robots=True)[0].web("https://a.example/one")
+    assert res["status"] == "OK" and net.calls == ["https://a.example/one", "https://a.example/two"]
+
+
+@pytest.mark.parametrize("target", ["http://a.example/x", "ftp://a.example/x", "https://u:p\x40a.example/x"])
+def test_a_downgrade_and_an_unusable_target_are_refused_before_a_request(target):
+    net = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/go": (302, {"location": target}, "")})
+    res = mk(net)[0].web("https://a.example/go")
+    assert res["status"] == "REFUSED_BY_GUARD" and net.calls == ["https://a.example/robots.txt", "https://a.example/go"]
+
+
+def test_a_chain_that_never_ends_stops():
+    net = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/loop": (302, {"location": "/loop"}, "")})
+    res = mk(net)[0].web("https://a.example/loop")
+    assert res["status"] == "UPSTREAM_BROKEN"
+
+
+def test_the_robots_reads_and_the_hops_of_one_page_share_one_deadline():
+    net = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/one": (302, {"location": "/two"}, ""),
+                   "https://a.example/two": (200, HTML, ARTICLE)})
+    r, clk = mk(net)
+    r.web("https://a.example/one")
+    asked = [k["deadline"] for k in net.kw]
+    assert len(asked) == 3 and all(0 < d <= cr.PAGE_DEADLINE for d in asked)
+    assert asked[0] > asked[1] > asked[2]                    # the pacing between requests to one host is part of the same deadline
+
+    class Slow(Hopwise):
+        def __call__(self, url, method="GET", headers=None, *, follow_redirects=True, deadline=None):
+            clk.t += 40                                    # every request takes 40 s of the 60
+            return super().__call__(url, method, headers, follow_redirects=follow_redirects, deadline=deadline)
+    net = Slow({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/one": (302, {"location": "/two"}, ""),
+                "https://a.example/two": (200, HTML, ARTICLE)})
+    r, clk = mk(net)
+    res = r.web("https://a.example/one")
+    assert res["status"] == "TIMEOUT" and net.calls == ["https://a.example/robots.txt", "https://a.example/one"]
+
+
+def test_a_fetcher_that_follows_redirects_itself_is_checked_after_the_fact_for_scheme_host_and_path():
+    robots = "User-agent: *\nDisallow: /private\n"
+    for final in ("https://a.example/private", "https://a.example/private/story"):                # another scheme and another path
+        net = FakeNet().add("http://a.example/robots.txt", 404, "").add("https://a.example/robots.txt", 200, robots).add(
+            "http://a.example/go", 200, ARTICLE, HTML, final_url=final)
+        res = mk(net)[0].web("http://a.example/go")
+        assert res["status"] == "DISALLOWED_BY_ROBOTS" and res["content"] == [] and res["items"] == [], final
+
+
+# ---- addresses handed to a third party
+
+class Judged(FakeNet):
+    def target_check(self, url):
+        return "localtest.me resolves to a non-public address" if "localtest.me" in url else None
+
+
+def test_a_name_the_guard_refuses_is_not_handed_to_the_archive_or_the_reader_proxy():
+    net = Judged()
+    r, _ = mk(net, allow_third_party=("jina",))
+    res = r.archive_availability("http://localtest.me/")
+    assert res["status"] == "REFUSED_BY_GUARD" and net.calls == []
+    res = r.archive_snapshot("http://localtest.me/")
+    assert res["status"] == "REFUSED_BY_GUARD" and net.calls == []
+    run = cr._Run(r, "web", "http://localtest.me/")
+    assert r._jina(run, "http://localtest.me/", (cr.UPSTREAM_BROKEN, None)) is False and run.status == "REFUSED_BY_GUARD" and net.calls == []
+
+
+@pytest.mark.parametrize("url", ["ftp://example.com/x", "file:///etc/passwd", "not a url", "http:///x"])
+def test_a_malformed_url_or_an_unsupported_scheme_is_bad_input_not_a_guard_refusal(url):
+    net = Judged()
+    r, _ = mk(net)
+    for res in (r.archive_availability(url), r.archive_snapshot(url), r.web(url)):
+        assert res["status"] == "BAD_INPUT" and net.calls == []
