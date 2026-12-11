@@ -31,6 +31,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -71,7 +72,7 @@ STRONG_BLOCK_TEXT = ("just a moment", "checking your browser", "attention requir
                      "/__challenge/", "px-captcha", "cf-chl-", "request blocked", "bot verification", "incapsula incident")
 WEAK_BLOCK_TEXT = ("captcha", "access denied", "blocked")    # only trusted on small pages
 WEAK_BLOCK_MAX_BODY = 20_000
-LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(/|$|\?)", re.I)
+LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
 
 _AUTOMATION_ENV = ("CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "TRAVIS")
 _PURPOSE_REFUSED = re.compile(
@@ -227,8 +228,10 @@ def _check_signal(sig, label, problems, *, absence: bool):
     elif t == "json_field":
         if not isinstance(sig.get("path"), str):
             problems.append(f"{label}: 'path' must be a string")
-        if not any(k in sig for k in ("equals", "equals_name", "non_empty", "exists")):
-            problems.append(f"{label}: needs one of equals, equals_name, non_empty, exists")
+        if not any(k in sig for k in ("equals", "equals_name", "non_empty", "exists", "contains")):
+            problems.append(f"{label}: needs one of equals, equals_name, non_empty, exists, contains")
+        if "contains" in sig and not (isinstance(sig["contains"], str) and sig["contains"]):
+            problems.append(f"{label}: 'contains' must be a non-empty string")
     elif t == "redirect":
         try:
             re.compile(sig.get("final_url_regex", ""))
@@ -243,14 +246,15 @@ def _check_signal(sig, label, problems, *, absence: bool):
 
 
 def _check_marker(m, label, problems):
-    if isinstance(m, dict) and "any_of" in m:
-        items = m["any_of"]
-        if not (isinstance(items, list) and items):
-            problems.append(f"{label}: any_of must be a non-empty list")
+    for combo in ("any_of", "all_of"):
+        if isinstance(m, dict) and combo in m:
+            items = m[combo]
+            if not (isinstance(items, list) and items):
+                problems.append(f"{label}: {combo} must be a non-empty list")
+                return
+            for i, sub in enumerate(items):
+                _check_marker(sub, f"{label}.{combo}[{i}]", problems)
             return
-        for i, sub in enumerate(items):
-            _check_marker(sub, f"{label}.any_of[{i}]", problems)
-        return
     if isinstance(m, dict) and m.get("type") in ("status", "redirect"):
         problems.append(f"{label}: a positive marker must come from the page body, not from status or redirect")
         return
@@ -464,7 +468,7 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
     if j is _MISSING:
         return False
     if t == "json_empty":
-        return j is None or j == [] or j == {}
+        return isinstance(j, list) and not j          # the documented answer is an empty list; null and {} are not it
     v = _jget(j, sig["path"])
     if sig.get("exists"):
         return v is not _MISSING
@@ -474,6 +478,8 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
         return v not in ("", [], {}) and v is not False
     if not isinstance(v, str):
         return False
+    if "contains" in sig:
+        return _fill(sig["contains"], ctx.name).casefold() in v.casefold()
     if sig.get("equals_name"):
         return v == ctx.name if sig.get("case_sensitive") else _norm(v) == _norm(ctx.name)
     if "equals" in sig:
@@ -485,6 +491,8 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
 def _marker_hit(marker: dict, ctx: _Ctx) -> bool:
     if "any_of" in marker:
         return any(_marker_hit(m, ctx) for m in marker["any_of"])
+    if "all_of" in marker:
+        return all(_marker_hit(m, ctx) for m in marker["all_of"])
     return _signal_hit(marker, ctx)
 
 
@@ -492,6 +500,8 @@ def describe_signal(sig: dict) -> str:
     """Fixed wording for a rule signal (never page content)."""
     if "any_of" in sig:
         return " or ".join(describe_signal(s) for s in sig["any_of"])
+    if "all_of" in sig:
+        return " and ".join(describe_signal(s) for s in sig["all_of"])
     t = sig.get("type")
     if t == "status":
         return "HTTP " + "/".join(str(v) for v in sig["values"])
@@ -501,7 +511,7 @@ def describe_signal(sig: dict) -> str:
     if t == "body_equals":
         return f"body equal to {sig['value']}"
     if t == "json_empty":
-        return "empty JSON result"
+        return "empty JSON list"
     if t == "redirect":
         return f"redirect to {sig['final_url_regex']}"
     if t == "json_field":
@@ -511,6 +521,8 @@ def describe_signal(sig: dict) -> str:
             return f"JSON field '{sig['path']}' non-empty"
         if sig.get("equals_name"):
             return f"JSON field '{sig['path']}' equal to the name"
+        if "contains" in sig:
+            return f"JSON field '{sig['path']}' containing {sig['contains']!r}"
         return f"JSON field '{sig['path']}' equal to {sig.get('equals')!r}"
     return "signal"
 
@@ -606,6 +618,7 @@ class HostPacer:
         self.host_delay, self.request_delay, self.clock, self.sleep = host_delay, request_delay, clock, sleep
         self._last_host: dict[str, float] = {}
         self._last_any: float | None = None
+        self._grant: _Grant | None = None       # only a checked run hands this out (see _granted_pacer); without it nothing is sent
 
     def wait(self, host: str) -> None:
         now = self.clock()
@@ -621,6 +634,22 @@ class HostPacer:
         t = self.clock()
         self._last_host[host] = t
         self._last_any = t
+
+
+class _Grant:
+    """The right to send a few requests: for which names (None = names of the rules themselves) and how many."""
+    __slots__ = ("names", "left")
+
+    def __init__(self, names, requests):
+        self.names, self.left = names, requests
+
+
+def _granted_pacer(*, names, requests, clock, sleep) -> HostPacer:
+    """The pacer of one run that already passed its gates. ``check_site`` sends nothing through any other pacer, so a loop
+    over names or sites cannot reach the network without the opt-in, the purpose, one name and the pause between checks."""
+    pacer = HostPacer(clock=clock, sleep=sleep)
+    pacer._grant = _Grant(None if names is None else frozenset(names), requests)
+    return pacer
 
 
 def _utc(now) -> str:
@@ -664,6 +693,11 @@ def check_site(rule: dict, name: str, *, http_get, pacer: HostPacer, now=None) -
     profile = rule["profile_url"].replace("{name}", q)
     probe = rule["probe_url"].replace("{name}", q)
     base.update(url=profile, probe_url=probe)
+    grant = getattr(pacer, "_grant", None)
+    if not isinstance(grant, _Grant) or grant.left < 1 or (grant.names is not None and name not in grant.names):
+        raise GuardrailRefusal("GATE_REQUIRED", "a request goes out only inside check_username or selftest, which first ask for the "
+                                                "opt-in, a stated purpose, exactly one name and the pause between checks; nothing was sent")
+    grant.left -= 1
     host = _host(probe)
     pacer.wait(host)
     t0 = pacer.clock()
@@ -733,6 +767,7 @@ def render_sentence(r: dict, name: str) -> str:
 # =================================================================================================
 
 _PROCESS = {"last_name_check": None}
+_PROCESS_LOCK = threading.Lock()
 
 
 def _reset_process_state_for_tests() -> None:
@@ -759,13 +794,14 @@ def check_username(name, sites, *, acknowledge_opt_in, purpose, http_get, rules=
     purpose = validate_purpose(purpose)
     rules = rules or load_rules()
     chosen = select_sites(sites, rules)
-    last = _PROCESS["last_name_check"]
-    t_now = clock()
-    if last is not None and t_now - last < MIN_NAME_INTERVAL:
-        raise GuardrailRefusal("TOO_SOON", f"a second username check within {int(MIN_NAME_INTERVAL)} seconds in one process is "
-                                           "refused: one name per call, and no loops")
-    _PROCESS["last_name_check"] = t_now
-    pacer = HostPacer(clock=clock, sleep=sleep)
+    with _PROCESS_LOCK:          # the read and the write are one step, so two overlapping calls cannot both pass
+        last = _PROCESS["last_name_check"]
+        t_now = clock()
+        if last is not None and t_now - last < MIN_NAME_INTERVAL:
+            raise GuardrailRefusal("TOO_SOON", f"a second username check within {int(MIN_NAME_INTERVAL)} seconds in one process is "
+                                               "refused: one name per call, and no loops")
+        _PROCESS["last_name_check"] = t_now
+    pacer = _granted_pacer(names=(name,), requests=len(chosen), clock=clock, sleep=sleep)
     results, stop = [], False
     for rule in chosen:
         if stop:
@@ -815,7 +851,7 @@ def selftest(site_ids, *, acknowledge_opt_in, http_get, rules=None, env=None, no
     _need_fetcher(http_get)
     rules = rules or load_rules()
     chosen = select_sites(site_ids, rules, limit=MAX_SELFTEST_SITES)
-    pacer = HostPacer(clock=clock, sleep=sleep)
+    pacer = _granted_pacer(names=None, requests=2 * len(chosen), clock=clock, sleep=sleep)     # the names are the rules' own: a random one and the known one
     out = []
     for rule in chosen:
         item = {"site_id": rule["id"], "site": rule["site"], "passed": False, "problems": []}

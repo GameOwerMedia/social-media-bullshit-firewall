@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import gzip
 import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+import smbf_net
 import smbf_netfetch as nf
 
 
@@ -241,3 +244,99 @@ def test_proxy_environment_is_ignored(monkeypatch):
     f, log = fetcher([FakeResponse(200, [], b"x")])
     f("https://example.com/", "GET", {})
     assert log[0]["ip"] == "93.184.216.34"
+
+
+class _Tick:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def _slow_fetcher(clk, script, *, step, hosts, **kw):
+    tried = []
+
+    def opener(scheme, host, ip, port, timeout):
+        tried.append((ip, timeout))
+        clk.t += step
+        if script is None:
+            raise socket.timeout("black hole")
+        return FakeConn(script, [], ip, host)
+    return nf.make_fetcher(resolver=lambda h, p: hosts, opener=opener, clock=clk, **kw), tried
+
+
+def test_many_unreachable_addresses_cannot_run_past_the_deadline():
+    hosts = [f"93.184.216.{i}" for i in range(20, 40)]
+    clk = _Tick()
+    f, tried = _slow_fetcher(clk, None, step=25, hosts=hosts, deadline=40)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/", "GET", {})
+    assert e.value.code == "TIMEOUT" and "deadline" in str(e.value) and len(tried) == 2
+    assert tried[0][1] == 20 and tried[1][1] == 15            # a later attempt never gets more time than the deadline has left
+    f, tried = _slow_fetcher(_Tick(), None, step=0, hosts=hosts, deadline=1000)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/", "GET", {})
+    assert e.value.code == "TIMEOUT" and len(tried) == nf.MAX_ADDRESSES_TRIED
+
+
+def test_the_deadline_is_checked_before_every_redirect_hop():
+    clk = _Tick()
+    f, tried = _slow_fetcher(clk, [FakeResponse(302, [("Location", "/b")], b""), FakeResponse(200, [], b"late")], step=70, hosts=["93.184.216.34"], deadline=60)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/a", "GET", {})
+    assert e.value.code == "TIMEOUT" and len(tried) == 1
+
+
+class _Seen(BaseHTTPRequestHandler):
+    seen: list = []
+
+    def do_GET(self):  # noqa: N802
+        _Seen.seen.append({k.lower(): v for k, v in self.headers.items()})
+        body = b"{}"
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture()
+def loopback_server():
+    _Seen.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Seen)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv.server_address[1]
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.mark.parametrize("url", ["http://169.254.169.254/latest/meta-data/", "http://10.0.0.1/", "http://192.168.1.20:80/", "http://100.64.0.1/",
+                                 "https://example.com/", "http://93.184.216.34/", "http://instance.local/", "http://searx.lan/", "http://2130706433/",
+                                 "http://[fe80::1]/", "ftp://127.0.0.1/", "file:///etc/passwd", "http://u:p@127.0.0.1/", "http://127.0.0.1:99999/"])
+def test_the_instance_fetch_refuses_every_target_that_is_not_loopback(url, monkeypatch):
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: pytest.fail("a connection was opened"))
+    with pytest.raises(nf.Refused):
+        nf.user_instance_get(url, {"Authorization": "Bearer x"})
+
+
+def test_the_instance_fetch_drops_credential_headers_and_reaches_loopback(loopback_server):
+    r = nf.user_instance_get(f"http://127.0.0.1:{loopback_server}/search?q=x", {"Cookie": "a=b", "Authorization": "Bearer x", "Proxy-Authorization": "y",
+                                                                                "Accept": "application/json", "User-Agent": "t/1"})
+    assert r.status == 200 and r.body == b"{}"
+    sent = _Seen.seen[0]
+    assert "cookie" not in sent and "authorization" not in sent and "proxy-authorization" not in sent
+    assert sent["accept"] == "application/json" and sent["user-agent"] == "t/1"
+
+
+def test_the_instance_fetch_connects_to_the_checked_loopback_address_of_a_name(loopback_server, monkeypatch):
+    answers = []
+
+    def resolver(host, port):
+        answers.append(host)
+        return [(2, 1, 6, "", ("127.0.0.1", int(port or 0)))]
+    monkeypatch.setattr(smbf_net, "RESOLVER", resolver)
+    r = nf.user_instance_get(f"http://localhost:{loopback_server}/search", {})
+    assert r.status == 200 and answers == ["localhost"]            # the name was resolved once, for the check, and not again by the connection

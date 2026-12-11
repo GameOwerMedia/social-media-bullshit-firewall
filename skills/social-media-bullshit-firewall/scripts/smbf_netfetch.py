@@ -24,9 +24,9 @@ What the fetcher guarantees
     overall deadline ends a body that is sent one byte at a time.
 
 `user_instance_get` is the one deliberate exception: a GET to a URL that the user put into their own environment (a
-self-hosted search instance). The research module calls it only for localhost or a loopback address, only when the user set
-SMBF_SEARXNG_ALLOW_LOCALHOST=1, and never follows its redirects with it. It is never used for a URL that came from a page,
-a search result or a model.
+self-hosted search instance). It refuses every target that is not localhost or a loopback address, whatever the caller
+checked before; the research module calls it only when the user set SMBF_SEARXNG_ALLOW_LOCALHOST=1, and never follows its
+redirects with it. It is never used for a URL that came from a page, a search result or a model.
 """
 from __future__ import annotations
 
@@ -49,6 +49,7 @@ DEFAULT_TIMEOUT = 20.0
 DEFAULT_MAX_BYTES = 2_000_000
 DEFAULT_MAX_REDIRECTS = 5
 DEFAULT_DEADLINE = 60.0
+MAX_ADDRESSES_TRIED = 3          # of the checked addresses of one host, so many black-holed records cannot stretch one hop
 ALLOWED_PORTS = (80, 443)
 ALLOWED_METHODS = ("GET", "HEAD")
 DROPPED_HEADERS = ("cookie", "authorization", "proxy-authorization", "host", "content-length")
@@ -204,6 +205,8 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
         deadline_at = clock() + deadline
         current, chain = url, []
         for _hop in range(max_redirects + 1):
+            if clock() > deadline_at:
+                raise FetchError("overall deadline reached before the next request", "TIMEOUT")
             why = url_problem(current)
             if why:
                 raise Refused(why)
@@ -224,9 +227,11 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
             if p.query:
                 path += "?" + urllib.parse.quote(p.query, safe="%:@!$&'()*+,;=-._~/?")
             conn, last_err = None, None
-            for a in addrs:
+            for a in addrs[:MAX_ADDRESSES_TRIED]:
+                if clock() > deadline_at:
+                    raise FetchError(f"overall deadline reached while connecting to {host}", "TIMEOUT")
                 try:
-                    conn = open_conn(p.scheme, host, a, port, timeout)
+                    conn = open_conn(p.scheme, host, a, port, min(timeout, max(1.0, deadline_at - clock())))
                     conn.request(method, path, headers=hdrs)
                     resp = conn.getresponse()
                     break
@@ -283,18 +288,57 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _loopback_opener(addrs: list[str]):
+    """An opener whose connections go to one of the loopback addresses that were checked, never to a name looked up again."""
+    def connect(host, port, timeout):
+        last = None
+        for ip in addrs:
+            try:
+                return socket.create_connection((ip, port), timeout)
+            except OSError as exc:
+                last = exc
+        raise last or OSError(f"cannot connect to {host}")
+
+    class _Plain(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = connect(self.host, self.port, self.timeout)
+
+    class _Secure(http.client.HTTPSConnection):
+        def connect(self):
+            self.sock = self._context.wrap_socket(connect(self.host, self.port, self.timeout), server_hostname=self.host)
+
+    class _PlainHandler(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(_Plain, req)
+
+    class _SecureHandler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(_Secure, req, context=self._context)
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _PlainHandler, _SecureHandler, _NoRedirect)
+
+
 def user_instance_get(url: str, headers: dict | None = None, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_MAX_BYTES) -> Response:
-    """One GET to an address the USER configured (a self-hosted search instance; the caller restricts it to localhost).
-    Not address-checked on purpose, because the user's own machine and network are the point; so it is for no other use:
-    the URL must come from the user's environment, never from a page, a result or a model. http and https only, no
-    credentials in the URL, no proxy, no redirects, capped body."""
-    p = urllib.parse.urlsplit(url)
+    """One GET to an address the USER configured (a self-hosted search instance on their own machine). The target must be
+    the name localhost or a loopback address, and a name must resolve to loopback addresses only; this function refuses
+    anything else itself, so no caller can reach another host with it. Not otherwise address-checked, because the user's
+    own machine is the point; so it is for no other use: the URL must come from the user's environment, never from a page,
+    a result or a model. http and https only, no credentials in the URL, no proxy, no redirects, capped body, and the
+    caller's Cookie, Authorization and Proxy-Authorization headers are dropped like in the guarded fetcher."""
+    try:
+        p = urllib.parse.urlsplit(url)
+        port = p.port
+    except ValueError:
+        raise Refused("the instance URL is malformed") from None
     if p.scheme not in ("http", "https") or not p.hostname:
         raise Refused("the instance URL must be an http or https address")
     if p.username is not None or p.password is not None:
         raise Refused("credentials in the instance URL are not allowed")
-    op = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
-    req = urllib.request.Request(url, headers={**_with_user_agent(dict(headers or {})), "Accept-Encoding": "identity"})
+    addrs = smbf_net.loopback_addresses(p.hostname, port or (443 if p.scheme == "https" else 80))
+    if not addrs:
+        raise Refused(f"{p.hostname}: the unguarded instance fetch only goes to localhost or a loopback address")
+    sent = {k: v for k, v in (headers or {}).items() if str(k).lower() not in ("cookie", "authorization", "proxy-authorization", "content-length")}
+    op = _loopback_opener(addrs)
+    req = urllib.request.Request(url, headers={**_with_user_agent(sent), "Accept-Encoding": "identity"})
     try:
         with op.open(req, timeout=timeout) as r:
             raw = r.read(max_bytes + 1)

@@ -21,6 +21,10 @@ personal data in a report.
   jar, no caller-supplied Cookie, Authorization or Proxy-Authorization header, a size cap and an overall deadline, and every
   redirect hop checked again. Plain `http://` clips and odd ports stay refused on purpose. `tests/test_one_guard.py` fails if one of the
   new modules opens a socket or resolves a name by itself, or if another module decides what a public address is.
+- **What the guard does not see: `read youtube`.** yt-dlp is an outside program and opens its own connections for the metadata of the one
+  video address that SMBF rebuilds from the video id (only youtube.com and youtu.be are accepted); SMBF cannot check what that program
+  contacts after that. The caption file it lists is different: SMBF fetches it itself, through the fetcher and its address guard. An
+  address that the guard refuses is never handed to a third party either (the Internet Archive lookup and the reader proxy check it first).
 - **Environment proxies are ignored** by SMBF's own fetches: a proxy would resolve the host itself and the check could not
   see the connection.
 - **Research runs are folders on your disk** (`$SMBF_HOME/research/<name>`). A page is stored with its hash and the time it was

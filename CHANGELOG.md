@@ -115,6 +115,25 @@ Fixed
   concurrent writer under load no longer loses the write.
 - `read --allow-third-party jina web URL --via jina` is the documented form; the flag is also accepted after the address.
   The README research example now runs from a scratch folder as printed.
+- The unguarded fetch of the user's own search instance refuses every target that is not localhost or a loopback address by itself,
+  connects to the checked address, and drops Cookie, Authorization and Proxy-Authorization like the guarded fetcher.
+- The fetcher checks its overall deadline before every redirect hop and every address, gives a connection only the time that is
+  left, and tries at most three addresses of one host.
+- Account check (`handle`): a request is sent only inside a checked run (`check_username`, or the rule self-test), so calling
+  `check_site` in a loop can no longer skip the opt-in, the purpose, the single name or the 60 second gate; the pause gate is read
+  and written under one lock, so two overlapping checks cannot both pass.
+- Account check rules: GitLab absence is exactly an empty list (not `{}` or `null`), Codeberg absence is the JSON message of a 404
+  (not any 404 with those words), the English Wikipedia rule needs the returned user name to equal the name asked for, and a
+  redirect to `login.php` (or another login page with a file extension) is a login wall.
+- Readers: a source URL taken from a feed, a feed link or an API answer is one safe token in the delimiter header and in records, so
+  it cannot close the block it labels; record fields that should be numbers or flags are dropped when they hold text, and other
+  text in records is cleaned of control characters and capped.
+- Readers: a page that redirects to another host is used only after that host's robots.txt allows it (`ROBOTS_UNCHECKED` or
+  `DISALLOWED_BY_ROBOTS` otherwise); the archive lookup and the reader proxy refuse an address the fetcher would refuse instead of
+  passing it on; a caption file that is blocked, rate-limited or timed out keeps that status instead of reporting OK.
+- Readers: a long page whose title is a bot check is `PLATFORM_BLOCKED`, a redirect to `login.php` is `LOGIN_REQUIRED`, a rate-limit
+  reset header that is not a date no longer ends the call with an internal error, and the yt-dlp output is read back with a size
+  limit from a file in the private folder, not held whole in memory (more than the limit is `UPSTREAM_BROKEN`).
 
 Tests
 

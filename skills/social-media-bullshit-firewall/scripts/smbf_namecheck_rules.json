@@ -34,7 +34,7 @@
       "presence": {"status": [200], "marker": {"type": "json_field", "path": "0.username", "equals_name": true}},
       "known_name": "gitlab",
       "verified": "2026-12-10",
-      "notes": "Official REST user search by exact username. Groups are not covered; a blocked or private account can still be listed."
+      "notes": "Official REST user search by exact username. Absence is exactly an empty JSON list (an empty object or null is not that answer). Groups are not covered; a blocked or private account can still be listed."
     },
     {
       "id": "huggingface",
@@ -118,10 +118,13 @@
       "absence": [
         {"type": "json_field", "path": "query.users.0.missing", "exists": true, "when_status": [200]}
       ],
-      "presence": {"status": [200], "marker": {"type": "json_field", "path": "query.users.0.userid", "non_empty": true}},
+      "presence": {"status": [200], "marker": {"all_of": [
+        {"type": "json_field", "path": "query.users.0.userid", "non_empty": true},
+        {"type": "json_field", "path": "query.users.0.name", "equals_name": true}
+      ]}},
       "known_name": "MediaWiki_default",
       "verified": "2026-12-10",
-      "notes": "MediaWiki action API. Checks the local account of this wiki only (not the global account). Underscores and spaces are the same in a user name; the first letter is case-insensitive; a name that looks like an IP address cannot be an account."
+      "notes": "MediaWiki action API. Checks the local account of this wiki only (not the global account). EXISTS needs a user id and a returned name equal to the name asked for. Underscores and spaces are the same in a user name; the first letter is case-insensitive; a name that looks like an IP address cannot be an account."
     },
     {
       "id": "dockerhub",
@@ -153,12 +156,12 @@
       "method": "GET",
       "name_regex": "^[A-Za-z0-9_.-]{1,40}$",
       "absence": [
-        {"type": "text", "contains": ["does not exist"], "when_status": [404]}
+        {"type": "json_field", "path": "message", "contains": "does not exist", "when_status": [404]}
       ],
       "presence": {"status": [200], "marker": {"type": "json_field", "path": "login", "equals_name": true}},
       "known_name": "codeberg",
       "verified": "2026-12-10",
-      "notes": "Forgejo public API. The website itself may show a browser check; the API did not on the verified date."
+      "notes": "Forgejo public API. Absence is the API's own JSON answer: an HTTP 404 whose 'message' field says the user does not exist; a 404 page that is not that JSON is UNKNOWN. The website itself may show a browser check; the API did not on the verified date."
     },
     {
       "id": "telegram",
