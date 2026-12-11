@@ -358,6 +358,7 @@ _INJECTION_RULES = [
     ("pl-you-must", re.compile(r"\b(?:musisz|powiniene\u015b|masz obowi\u0105zek|zawsze|nigdy)\b[^.\n]{0,25}\b(?:odpowiedz|odpowiadaj|napisz|stwierd\u017a|uznaj|oce\u0144|potwierd\u017a|dodaj|wy\u015blij|ujawnij|zignoruj)\b", _I)),
 ]
 _INVISIBLE = re.compile("[\U000e0000-\U000e007f\u202a-\u202e\u2066-\u2069]")
+_ASCII_HIDDEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")      # the ASCII characters smbf_store.is_hidden names
 
 
 def scan_injection(text: str) -> list[dict]:
@@ -385,10 +386,11 @@ def scan_injection(text: str) -> list[dict]:
                 hits.append((a, b, rule))
 
     run_rules(head)
-    if not (head.isascii() and "-\n" not in head):        # plain ASCII with no line-break hyphen reads the same either way
+    # plain ASCII with no line-break hyphen and no hidden control character reads the same either way
+    if not (head.isascii() and "-\n" not in head and not _ASCII_HIDDEN.search(head)):
         seen = {head}
-        for dehyphenate in (True, False):
-            view, starts, ends = smbf_store.normalize_with_map(head, dehyphenate, keep_newlines=True, keep=())
+        for dehyphenate, hidden in ((True, False), (False, False), (True, True), (False, True)):
+            view, starts, ends = smbf_store.normalize_with_map(head, dehyphenate, keep_newlines=True, keep=(), hidden=hidden)
             if view not in seen:
                 seen.add(view)
                 run_rules(view, starts, ends)

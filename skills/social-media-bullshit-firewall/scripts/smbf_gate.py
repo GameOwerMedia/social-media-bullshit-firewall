@@ -422,11 +422,12 @@ _NUMBER_CATEGORIES = ("Nd", "Nl", "No")
 
 
 def number_view(text: str) -> str:
-    """The one view a sentence and a span are compared in: invisible format characters (category Cf) removed, then the same
-    normaliser as everywhere else, with a number character of any kind (a superscript, a fraction, a roman numeral) kept as
-    written. Both sides go through it, so a number written the same way on both sides is the same text, and an invisible
-    character can neither split a number nor glue two together."""
-    return normalize_with_map("".join(c for c in text if unicodedata.category(c) != "Cf"), keep=("No", "Nl"))[0]
+    """The one view a sentence and a span are compared in: invisible characters removed (every format character, every control
+    character except tab and newline, the combining grapheme joiner), then the same normaliser as everywhere else, with a
+    number character of any kind (a superscript, a fraction, a roman numeral) kept as written. Both sides go through it, so a
+    number written the same way on both sides is the same text, and an invisible character can neither split a number nor
+    glue two together."""
+    return normalize_with_map(text, keep=("No", "Nl"), hidden=True)[0]
 
 
 def number_tokens(text: str) -> list[str]:
@@ -586,6 +587,9 @@ def extract_quantities(text: str, lang: str, mask: list[tuple[int, int]]) -> lis
     for m in _QTY.finditer(text):
         if masked(m.start(), m.end()):
             continue
+        after = text[m.end():m.end() + 1]
+        if after and unicodedata.category(after) in _NUMBER_CATEGORIES:
+            continue          # digits that run into a number character (10 + a superscript, 1 + a half sign) are part of a longer number
         tok = m.group("num")
         cands = parse_number(tok, lang)
         if not cands:
