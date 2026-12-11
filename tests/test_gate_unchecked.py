@@ -433,3 +433,15 @@ def test_a_hidden_character_does_not_hide_an_instruction_from_the_injection_scan
         assert RS.scan_injection(text), ascii(h)
     assert RS.scan_injection("Before.\nThe bridge opened on a Tuesday.\nAfter.") == []
 
+def test_a_question_that_carries_a_citation_marker_is_judged_like_any_cited_sentence(fx):
+    for s in ("Did the reserve bank cut rates? [S1]", "Did the reserve bank cut rates? [e1]", "Did the reserve bank cut rates? [S1: e]"):
+        r = gate(fx, [s], strict_untagged=True)["sentences"][0]
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G3", True), (s, r["label"], r["reason"])
+        assert gate(fx, [s.replace("?", ".")])["sentences"][0]["label"] == "UNSUPPORTED"                  # as a statement it already was
+    r = gate(fx, ["Did the reserve bank cut rates? [S9:e99]"])["sentences"][0]
+    assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G3", True), r
+    sid, eid = fx.ev["p01:size"]
+    r = gate(fx, [f"Did the reserve bank cut rates? [{sid}:{eid}]"])["sentences"][0]
+    assert r["checked"] is True and r["label"] != "NON-FACTUAL", r
+    plain = gate(fx, ["Did the reserve bank cut rates?"])["sentences"][0]
+    assert (plain["label"], plain["reason"], plain["checked"]) == ("NON-FACTUAL", "question", False)
