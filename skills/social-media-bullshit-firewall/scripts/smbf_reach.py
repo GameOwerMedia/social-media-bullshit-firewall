@@ -214,8 +214,8 @@ _NUMERIC_HOST = re.compile(r"^(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+))*$", r
 def target_problem(url) -> str | None:
     """Would the guarded fetcher refuse this address? For an address that is handed to a third party (an archive service, a
     reader proxy) instead of being fetched here: the string rules of ``url_problem``, the port, local-name and credential rules
-    of the fetcher, and an address literal that is not public. No name is resolved here (this module opens no sockets), so a
-    name that points at a private address is only caught when the fetcher itself touches it."""
+    of the fetcher, and an address literal that is not public. No name is resolved here (this module opens no sockets); the
+    reader asks the fetcher's own ``target_check`` for that (``Reach._handoff_problem``), which resolves the name once."""
     why = url_problem(url)
     if why:
         return why

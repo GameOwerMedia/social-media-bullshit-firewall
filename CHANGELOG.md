@@ -74,7 +74,7 @@ Fixed
   answer that came from another host and a response without a final address; a Bluesky 400 is NOT_FOUND only for its own
   "not found" message and a Mastodon 404 only for its own JSON "Record not found" (any other 404, 410 or 400 is UPSTREAM_BROKEN);
   a Wayback availability 404 is not "no capture" and a capture must come from web.archive.org; a long page reached through a
-  redirect to a login, consent or home page is no longer a successful read; a DOI with a `.` or `..` segment is refused.
+  redirect to the home page is no longer a successful read; a DOI with a `.` or `..` segment is refused.
 - One fetcher: a redirect from https to http is refused (the post reader of `check` refuses it too).
 - yt-dlp: a file that is a symlink into the current folder is never run; `--proxy ""` is always passed; the caption track is
   fetched through the guarded fetcher instead of letting yt-dlp open its own connection; "429" counts as a rate limit only as
@@ -97,6 +97,34 @@ Fixed
 - robots.txt requests are counted and capped: they count on their own counter, with the fetch budget as its ceiling, and every
   further redirect hop counts as a fetch. One `research_fetch` call tries at most as many addresses as the run has fetches left, so a
   long list of disallowed or non-public addresses cannot keep making requests.
+- `read web` and `read feed` check every redirect hop against the robots.txt of the hop's own scheme and host before they request it
+  (http and https are different origins; a path change on the same host is judged by the same file), and a hop that is disallowed
+  or whose robots.txt cannot be read is never requested. A fetcher that follows redirects itself is checked after the fact on the
+  final address and the body is dropped.
+- A block page is recognised by its own content, not by a redirect: a sign-in wall is a password field together with a sign-in
+  sentence, a bot check is a strong bot-check sentence at the start of the visible text or a page whose title is the check ("Just a
+  moment...", "Access Denied - Example"), and a word in a script name or an article whose title merely contains "Access Denied" is
+  not one. A redirect to a sign-in looking address with nothing like that on the page is read, with a note saying so. The account
+  check also treats `wp-login.php` and an encoded login path (`login%2Ephp`) as a login page.
+- A fetch has one overall deadline: the connect gets no more than the time left, the socket timeout is cut to the time left before
+  the answer and before every read, a server that sends one byte at a time is cut off at the deadline, and a name lookup that does
+  not answer ends at the deadline. At most eight lookups wait at once; one more is refused as a timeout. The robots.txt reads and the
+  redirect hops of one page share that page's deadline.
+- A URL is handed to the archive service or the reader proxy only after the fetcher's own guard has resolved its name once and found
+  every address public; a name that points at a private address is REFUSED_BY_GUARD, a malformed URL or another scheme stays BAD_INPUT.
+- yt-dlp is ended when its output passes the cap while it runs (stdout 6,000,000 bytes, stderr 1,000,000), so a runaway child cannot
+  fill the disk; the runner lives in `smbf_proc.py`.
+- A query slot is taken in the same locked step that checks the query budget and the text is marked as running there, so two
+  processes cannot both take the last slot and the same text asked twice at once is run and recorded once (the second call is told
+  to ask again when the first has finished). A failed search keeps its slot.
+- A quoted passage cannot end before an apostrophe or a hyphen that joins two letters (`the observers don` in `don't dispute`), and
+  every look-alike of an apostrophe or hyphen (left quote, backtick, fullwidth hyphen, non-breaking hyphen) joins letters on both
+  sides; the en dash and the em dash stay word separators.
+- The injection scan keeps its own limit of 200 listed passages per rule and per reading; past it, the rest of the text is flagged,
+  so a hidden instruction placed after a flood of plain ones cannot be cited.
+- A file given on the command line that is replaced between the check and the open (a link put in its place) is refused.
+- The answer gate counts independence over origins the same way as the coverage report (a cluster or a publisher chains), so a
+  publisher and a copy of its story on another site are one source and a sentence that cites only them is SINGLE-SOURCE.
 - Reading `run.json` and the other run files waits a moment (as the write side does) when another process is replacing the file on
   Windows, then gives a clean error instead of a PermissionError.
 - `run.json` is only changed under the run lock from a fresh read, so a second process can no longer roll back the id counters, clear
