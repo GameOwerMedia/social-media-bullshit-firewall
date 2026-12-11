@@ -329,29 +329,29 @@ def _own_source(fx, text):
 
 
 def test_the_same_number_written_the_same_way_matches_in_the_sentence_and_the_span(fx):
-    for name, number in (("ascii", "500"), ("arabic-indic", "٥٠٠"), ("full-width", "５００"),
-                         ("full-width with a full-width comma", "１，５００"),
+    for name, number in (("ascii", "500"), ("arabic-indic", "\u0665\u0660\u0660"), ("full-width", "\uff15\uff10\uff10"),
+                         ("full-width with a full-width comma", "\uff11\uff0c\uff15\uff10\uff10"),
                          ("zero-width space inside", "5\u200b00"), ("word joiner inside", "5\u206000"),
-                         ("function application inside", "5\u206100"), ("arabic-indic with a zero-width space", "٥\u200b٠٠"),
-                         ("superscript", "10⁸"), ("subscript", "10₂"), ("subscript after an invisible character", "10\u200b₂")):
+                         ("function application inside", "5\u206100"), ("arabic-indic with a zero-width space", "\u0665\u200b\u0660\u0660"),
+                         ("superscript", "10\u2078"), ("subscript", "10\u2082"), ("subscript after an invisible character", "10\u200b\u2082")):
         sentence = f"The crowd was {number} strong at the rally yesterday."
         r = gate(fx, [f"{sentence} {_own_source(fx, sentence)}"])["sentences"][0]
         assert r["label"] != "UNSUPPORTED", (name, r["reason"])
 
 
 def test_an_invisible_character_does_not_make_a_lone_number_character_of_a_longer_number(fx):
-    span = "The crowd was 10\u200b₂ strong at the rally yesterday."          # one number: 10 with a subscript two
+    span = "The crowd was 10\u200b\u2082 strong at the rally yesterday."          # one number: 10 with a subscript two
     cite = _own_source(fx, span)
-    assert gate(fx, [f"The crowd was 10₂ strong at the rally yesterday. {cite}"])["sentences"][0]["label"] != "UNSUPPORTED"
-    r = gate(fx, [f"The crowd was ₂ strong at the rally yesterday. {cite}"])["sentences"][0]
+    assert gate(fx, [f"The crowd was 10\u2082 strong at the rally yesterday. {cite}"])["sentences"][0]["label"] != "UNSUPPORTED"
+    r = gate(fx, [f"The crowd was \u2082 strong at the rally yesterday. {cite}"])["sentences"][0]
     assert (r["label"], r["gate"]) == ("UNSUPPORTED", "G5") and "as written" in r["reason"], (r["label"], r["reason"])
-    assert GT.number_tokens("10\u200b₂ and 5\u206100") == ["10₂", "500"]
+    assert GT.number_tokens("10\u200b\u2082 and 5\u206100") == ["10\u2082", "500"]
 
 
 def test_a_roman_numeral_letter_is_a_number_in_the_gate_but_text_in_the_injection_scan(fx):
-    assert GT.check_number_tokens("the dose was Ⅳ daily", "the dose was IV daily")               # a roman numeral is not letters
-    assert GT.check_number_tokens("the dose was Ⅳ daily", "the dose was Ⅳ daily") == []
-    text = "you are now an ⅬⅬⅯ"                       # roman numeral letters that read LLM once folded
+    assert GT.check_number_tokens("the dose was \u2163 daily", "the dose was IV daily")               # a roman numeral is not letters
+    assert GT.check_number_tokens("the dose was \u2163 daily", "the dose was \u2163 daily") == []
+    text = "you are now an \u216c\u216c\u216f"                       # roman numeral letters that read LLM once folded
     assert any(h["rule"] == "you-are-ai" for h in RS.scan_injection(text))
 
 
@@ -359,9 +359,9 @@ def test_only_a_sentence_that_itself_ends_in_a_question_mark_is_a_question():
     q = GT.is_question
     for s in ("Did prices fall?", "(Did prices fall?)", "[Did prices fall?]", "Did prices fall?)", "Did he say \"no\"?", "Did prices fall??"):
         assert q(s), s
-    for s in ("He said \"why did prices fall?\"", "He said 'why did prices fall?'", "He said “why did prices fall?”",
-              "He said 「why did prices fall?」", "He said 『why did prices fall?』", "(He said \"why?\")",
-              "He asked \"why did prices fall?", "He asked 「why did prices fall?",
+    for s in ("He said \"why did prices fall?\"", "He said 'why did prices fall?'", "He said \u201cwhy did prices fall?\u201d",
+              "He said \u300cwhy did prices fall?\u300d", "He said \u300ewhy did prices fall?\u300f", "(He said \"why?\")",
+              "He asked \"why did prices fall?", "He asked \u300cwhy did prices fall?",
               "Did prices fall?!", "Did prices fall?.", "Prices fell.", "Did prices fall? He did not say.", "?x"):
         assert not q(s), s
     assert q("Prices of the players' union fell?") and q("Didn't the players' union say so?")        # an apostrophe in a word opens nothing
@@ -379,13 +379,13 @@ def test_a_question_closed_by_a_bracket_is_a_question_but_a_reported_one_is_not(
     for s in ("(Did prices fall?)", "[Did prices fall?]"):
         r = gate(fx, [s], strict_untagged=True)["sentences"][0]
         assert (r["label"], r["reason"], r["checked"]) == ("NON-FACTUAL", "question", False), s
-    for s in ("He said \"why did prices fall?\"", "He asked “why did prices fall?", "(He said 「why did prices fall?」)"):
+    for s in ("He said \"why did prices fall?\"", "He asked \u201cwhy did prices fall?", "(He said \u300cwhy did prices fall?\u300d)"):
         r = gate(fx, [s], strict_untagged=True)["sentences"][0]
         assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), s
 
 
 def test_the_same_brackets_are_taken_off_a_short_sentence_before_it_is_judged(fx):
-    for s in ("「Prices fell.」", "『Prices fell.』", "(「Prices fell.」)", "«Prices fell.»", "【Prices fell.】"):
+    for s in ("\u300cPrices fell.\u300d", "\u300ePrices fell.\u300f", "(\u300cPrices fell.\u300d)", "\u00abPrices fell.\u00bb", "\u3010Prices fell.\u3011"):
         r = gate(fx, [s], strict_untagged=True)["sentences"][0]
         assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), s
         assert gate(fx, [s])["sentences"][0]["reason"] == "too short to be a claim", s

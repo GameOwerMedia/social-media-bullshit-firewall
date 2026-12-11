@@ -210,7 +210,7 @@ Fixed
   off, is a question mark that does not stand inside a quotation the sentence reports; a sentence with a name, a number or a date is
   never exempt as a question. Under `--strict-untagged` the same brackets (corner brackets included) are taken off a short sentence.
 - Account check: a sign-in message is looked for in the keys and in the values of the parsed JSON answer (so an escaped phrase counts),
-  with a limit on nodes and on depth; an answer the walk could not read to the end is no answer (`JSON_NOT_READ_IN_FULL`), never EXISTS
+  with a limit on nodes and on depth; an answer the walk could not read to the end is no answer (`ANSWER_TOO_LARGE`), never EXISTS
   or NOT_FOUND. A field signal that names several tests holds only when all of them hold, the comparison with the name first, so a
   field that merely exists can no longer answer for a name comparison.
 - robots.txt is asked for without following redirects, in the readers and in the research engine: a redirect of robots.txt of any kind

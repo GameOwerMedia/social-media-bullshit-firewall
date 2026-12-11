@@ -239,9 +239,11 @@ def test_the_title_of_an_error_page_is_read_for_a_bot_check():
 
 def test_an_unclosed_title_is_cut_and_does_not_swallow_the_page():
     page = cr.html_to_text("<html><head><title>" + "x " * 300 + "<body><p>Verify you are human</p></body></html>")
-    assert len(page["title"]) <= cr.MAX_TITLE and "Verify you are human" in page["text"]
+    assert len(page["title"]) <= cr.UNCLOSED_TITLE_MAX and "Verify you are human" in page["text"]
     page = cr.html_to_text("<html><head><title>Example site<body><p>Hello there</p></body></html>")
     assert page["title"] == "Example site" and page["text"] == "Hello there"
+    many = cr.html_to_text("<title>one<p>first text</p>" + "<title>two<p>second text</p>" * 3)          # more than one title that is never closed
+    assert many["title"] == "one" and many["text"].count("text") == 4
     closed = cr.html_to_text("<html><head><title>" + "y" * 250 + "</title></head><body><p>Hello there</p></body></html>")
     assert closed["title"] == "y" * 250 and closed["text"] == "Hello there"        # a title that is closed is read whole
     assert _web("<html><head><title>Not found<body><p>Verify you are human</p></body></html>", 404)["status"] == "PLATFORM_BLOCKED"

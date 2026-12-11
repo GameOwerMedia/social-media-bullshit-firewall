@@ -118,6 +118,14 @@ def test_a_redirect_of_robots_txt_is_never_followed_and_is_could_not_check(tmp_p
     assert st.source_ids() == []
 
 
+def test_a_redirect_of_robots_txt_is_judged_every_time_and_never_kept(tmp_path):
+    net = Following({ROBOTS: (301, "https://news.example.com/other-robots.txt", b""), PAGE: (200, None, BODY)})
+    eng, st = engine(tmp_path, net)
+    for _ in range(2):
+        assert eng.fetch(PAGE)["robots"] == "ROBOTS_UNCHECKED"
+    assert net.calls == [ROBOTS, ROBOTS]
+
+
 def test_a_fetcher_that_followed_the_robots_txt_redirect_itself_gives_no_rules(tmp_path):
     for final in ("http://news.example.com/robots.txt", "https://news.example.com/other.txt", "https://www.news.example.com/robots.txt"):
         net = Net((200, "User-agent: *\nAllow: /\n", {"url": final}))                    # no keyword for it: it follows redirects on its own

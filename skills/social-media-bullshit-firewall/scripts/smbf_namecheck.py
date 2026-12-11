@@ -676,8 +676,8 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
     if ctx.json is not _MISSING:
         sign_in = _json_sign_in(ctx.json)
         if sign_in == JSON_UNREAD:
-            return out(UNKNOWN, "JSON_NOT_READ_IN_FULL", "the JSON answer is too large or too deeply nested to be read for a sign-in "
-                                                         "message; this is not evidence about the account")
+            return out(UNKNOWN, "ANSWER_TOO_LARGE", "the answer is too large or too deeply nested to be read to the end; "
+                                                    "this is not evidence about the account")
         if sign_in:
             return out(BLOCKED, "LOGIN_REQUIRED", "the answer carries a sign-in message; this is not evidence about the account")
     if status >= 500:

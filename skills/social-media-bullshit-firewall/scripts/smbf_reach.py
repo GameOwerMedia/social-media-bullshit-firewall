@@ -396,25 +396,29 @@ class _TextExtractor(HTMLParser):
 
 _TITLE_OPEN = re.compile(r"<title(?=[\s/>])[^>]*>", re.I)
 _TITLE_CLOSE = re.compile(r"</title", re.I)
-MAX_TITLE = 200               # an unclosed title ends after this many characters (or at the next tag) and does not swallow the page
+UNCLOSED_TITLE_MAX = 200      # an unclosed title ends after this many characters (or at the next tag) and does not swallow the page
+MAX_UNCLOSED_TITLES = 20      # how many titles of one page are ended this way
 
 
 def _end_unclosed_title(html: str) -> str:
     """The page with a closing tag put into a title that is never closed, so that the rest of the page stays text of the page
     (a parser would otherwise read all of it as the title)."""
-    pos = 0
-    while True:
+    pos, ended = 0, 0
+    while ended < MAX_UNCLOSED_TITLES:
         m = _TITLE_OPEN.search(html, pos)
         if not m:
-            return html
+            break
         c = _TITLE_CLOSE.search(html, m.end())
-        if c is None:
-            cut = m.end() + MAX_TITLE
-            lt = html.find("<", m.end(), cut)
-            if lt != -1:
-                cut = lt
-            return html[:cut] + "</title>" + html[cut:]
-        pos = c.end()
+        if c is not None:
+            pos = c.end()
+            continue
+        cut = m.end() + UNCLOSED_TITLE_MAX
+        lt = html.find("<", m.end(), cut)
+        if lt != -1:
+            cut = lt
+        html = html[:cut] + "</title>" + html[cut:]
+        pos, ended = cut + len("</title>"), ended + 1
+    return html
 
 
 def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
@@ -836,6 +840,7 @@ class Reach:
         origin = f"{parts.scheme}://{parts.netloc}".lower()
         answer = run.robots.get(origin)
         if answer is None:
+            redirected = False                       # a redirect of robots.txt is judged but never kept
             robots = smbf_robots.robots_url(url)
             resp = self._get(run, robots, backend="robots", limit=smbf_robots.READ_LIMIT, accept_404=True, no_follow=True)
             if resp is None:
@@ -849,10 +854,11 @@ class Reach:
                     run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
                     run.notes.append(msg)
             elif self._place(resp.url) != self._place(robots):
-                answer = (None, None, False)          # a fetcher that followed a redirect itself: robots.txt is never followed
+                answer, redirected = (None, None, False), True          # a fetcher that followed a redirect itself: robots.txt is never followed
             else:
                 answer = (resp.status, resp.text(), resp.truncated)
-            if not (resp is None and run.status == TIMEOUT):          # out of time is not an answer of the site: asked again if the origin comes up again
+                redirected = 300 <= resp.status < 400
+            if not (resp is None and run.status == TIMEOUT) and not redirected:          # out of time is not an answer of the site: asked again if the origin comes up again
                 run.robots[origin] = answer
         verdict, msg = smbf_robots.judge(answer[0], answer[1], answer[2], url, TOOL_NAME)
         if verdict == smbf_robots.UNCHECKED:

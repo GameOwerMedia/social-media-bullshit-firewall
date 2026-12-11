@@ -1018,7 +1018,7 @@ def test_a_json_answer_the_walk_could_not_read_to_the_end_is_no_answer():
     deep = '{"login":"alice","a":' + "[" * (h.JSON_DEPTH_LIMIT + 20) + '"x"' + "]" * (h.JSON_DEPTH_LIMIT + 20) + "}"
     for body in (many, deep):
         r = _github(body)
-        assert (r["state"], r["error_code"]) == (h.UNKNOWN, "JSON_NOT_READ_IN_FULL"), (body[:60], r)
+        assert (r["state"], r["error_code"]) == (h.UNKNOWN, "ANSWER_TOO_LARGE"), (body[:60], r)
     assert h._json_sign_in({"a": [""] * (h.JSON_NODE_LIMIT + 10)}) == h.JSON_UNREAD
     assert h._json_sign_in({"a": [""] * 100, "b": {"c": "fine"}}) is None
 

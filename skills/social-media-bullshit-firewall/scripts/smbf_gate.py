@@ -1117,7 +1117,7 @@ def _is_closer(c: str) -> bool:
 
 
 def _is_closing_quote(c: str) -> bool:
-    return c in "\"'" or unicodedata.category(c) == "Pf" or c in "」』〞〟"
+    return c in "\"'" or unicodedata.category(c) == "Pf" or c in "\u300d\u300f\u301e\u301f"
 
 
 def _strip_closers(s: str) -> tuple[str, str]:
@@ -1141,9 +1141,9 @@ def _inside_open_quote(s: str) -> bool:
                 sq += 1                             # an opening single quote; an apostrophe inside a word is not one
             elif sq:
                 sq -= 1
-        elif c in "「『":
+        elif c in "\u300c\u300e":
             cq += 1
-        elif c in "」』":
+        elif c in "\u300d\u300f":
             cq = max(0, cq - 1)
     return bool(dq or sq or cq)
 

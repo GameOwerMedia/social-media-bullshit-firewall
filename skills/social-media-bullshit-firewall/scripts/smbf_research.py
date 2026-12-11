@@ -1057,10 +1057,11 @@ class Engine:
         if answer is None:
             robots = smbf_robots.robots_url(url)
             self._budget_check("fetch", spend="robots")
-            status, text, cut = None, None, False
+            status, text, cut, redirected = None, None, False, False
             try:
                 resp = _coerce_response(self._call(robots, **self._no_follow()), robots)
-                if self._same_place(resp.url or robots, robots):       # robots.txt is never followed: an answer from anywhere else is no answer
+                redirected = not self._same_place(resp.url or robots, robots) or 300 <= resp.status < 400
+                if not redirected:       # robots.txt is never followed: an answer from anywhere else is no answer, and is not kept
                     status = resp.status
                     cut = resp.truncated or len(resp.body) > smbf_robots.READ_LIMIT
                     text = decode_body(resp.body[:smbf_robots.READ_LIMIT], resp.headers.get("content-type", ""))
@@ -1070,6 +1071,8 @@ class Engine:
                 elif getattr(exc, "code", None) == "TIMEOUT" or isinstance(exc, TimeoutError):
                     return smbf_robots.judge(None, None, False, url, "smbf-research")      # out of time, not an answer of the site: asked again next time
             answer = answer or (status, text, cut)
+            if redirected:
+                return smbf_robots.judge(None, None, False, url, "smbf-research")
             self._robots[origin] = answer
         if answer[0] == "REFUSED":
             return answer
