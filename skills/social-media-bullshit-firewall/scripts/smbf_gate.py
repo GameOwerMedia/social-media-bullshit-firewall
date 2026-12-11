@@ -987,9 +987,22 @@ class Context:
         self.clusters = store.clusters()
         self.cluster_of = {m: c for c in self.clusters for m in c["members"]}
         self.plan = store.plan()["subquestions"]
+        self.origin_of: dict[str, str] | None = None
         self._text: dict[str, str | Exception] = {}
         self._meta: dict[str, dict] = {}
         self.fresh_days = fresh_days
+
+    def origin(self, sid):
+        """The origin of a source: the same connected-origins rule as the coverage report of the research engine (sources of one
+        cluster or one publisher are one origin, and the ties chain). The clusters file itself is not changed by it."""
+        if self.origin_of is None:
+            def publisher(s):
+                try:
+                    return self.source_meta(s).get("publisher")
+                except StoreError:
+                    return None
+            self.origin_of = smbf_store.origin_roots({m: c["id"] for m, c in self.cluster_of.items()}, publisher)
+        return self.origin_of.get(sid, sid)
 
     def source_meta(self, sid):
         if sid not in self._meta:
@@ -1144,7 +1157,8 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
         res.update(label="UNSUPPORTED", gate=first[0], reason="; ".join(r for g, r in failed if g == first[0])[:400])
         res["all_reasons"] = [f"{g}: {r}" for g, r in failed][:10]
         return res
-    if len(clusters) < 2 or len(pubs) < 2:
+    origins = {ctx.origin(c["source"]) for c in supporting}
+    if len(clusters) < 2 or len(pubs) < 2 or len(origins) < 2:
         res.update(label="SINGLE-SOURCE", gate="G6",
                    reason="one independent cluster behind the sentence" + (" (a primary source)" if res["primary"] else ""))
         res["failed_gates"] = ["G6"]

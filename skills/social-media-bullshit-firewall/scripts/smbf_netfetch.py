@@ -249,8 +249,8 @@ def _read_body(resp, max_bytes: int, deadline_at: float, clock, host: str, sock=
         left = deadline_at - clock()
         if left <= 0:
             raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT")
-        if sock is not None:
-            sock.settimeout(min(timeout, left))
+        if sock is not None and not getattr(resp, "isclosed", lambda: False)():
+            sock.settimeout(min(timeout, left))         # a finished response has closed its socket: nothing left to wait for
         chunk = read(min(CHUNK, max_bytes + 1 - total))
         if not chunk:
             break

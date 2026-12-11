@@ -161,6 +161,28 @@ def fold(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn")
 
 
+def origin_roots(cluster_of: dict, publisher_of) -> dict:
+    """One origin id per source. Sources of one cluster are one origin and so are sources of one publisher, and the two ties
+    chain: a copy of a page of publisher A on another site is still A. Origins are the connected components over ALL the
+    sources in ``cluster_of`` (source id -> cluster id); ``publisher_of(source id)`` is the publisher, or "" when unknown (the
+    source then stands for itself). The research coverage report and the answer gate both count independence with this."""
+    parent = {sid: sid for sid in cluster_of}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    first_with: dict[tuple, str] = {}
+    for sid in cluster_of:
+        for tie in (("cluster", cluster_of[sid]), ("publisher", publisher_of(sid) or sid)):
+            if tie in first_with:
+                parent[find(sid)] = find(first_with[tie])
+            else:
+                first_with[tie] = sid
+    return {sid: find(sid) for sid in cluster_of}
+
+
 def _is_word(ch: str) -> bool:
     return ch.isalnum() or ch == "_"
 
