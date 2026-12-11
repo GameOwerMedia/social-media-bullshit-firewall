@@ -75,7 +75,9 @@ WEAK_BLOCK_MAX_BODY = 20_000
 SIGN_IN_MESSAGE = ("sign in to", "log in to", "please log in", "please sign in", "must be logged in", "must be signed in",
                    "need to be logged in", "need to be signed in", "login required", "log in required", "sign in required",
                    "authentication required", "requires authentication", "not authenticated")
-JSON_NODE_LIMIT = 50_000           # strings of one JSON answer that are read for a sign-in message
+JSON_NODE_LIMIT = 50_000           # values and keys of one JSON answer that are read for a sign-in message
+JSON_DEPTH_LIMIT = 100             # nesting that is read for it
+JSON_UNREAD = "(not read in full)"  # the answer of the walk when a limit stopped it before it had seen everything
 LOGIN_PATH = re.compile(r"/(?:wp-|user[-_]|my[-_])?(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
 
 _AUTOMATION_ENV = ("CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "TRAVIS")
@@ -499,25 +501,47 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
         return False
     if t == "json_empty":
         return isinstance(j, list) and not j          # the documented answer is an empty list; null and {} are not it
-    v = _jget(j, sig["path"])
-    if sig.get("equals_name"):                        # the name comparison is the whole test; no other predicate can answer first
-        if not isinstance(v, str):
+    return _field_hit(sig, ctx, _jget(j, sig["path"]))
+
+
+def _field_hit(sig: dict, ctx: _Ctx, v) -> bool:
+    """A json_field signal holds when every test it names holds. The comparison with the queried name (``equals_name``, then
+    ``equals`` or ``contains`` holding the ``{name}`` slot) runs first, and its failure ends the signal: no other test can
+    answer for it. A signal that names no test never holds."""
+    text = v if isinstance(v, str) else None
+    cs = sig.get("case_sensitive")
+
+    def holds(key: str) -> bool:
+        if text is None:
             return False
-        return v == ctx.name if sig.get("case_sensitive") else _norm(v) == _norm(ctx.name)
+        want = _fill(sig[key], ctx.name)
+        if key == "contains":
+            return want.casefold() in text.casefold()
+        return text == want if cs else _norm(text) == _norm(want)
+    named = [k for k in ("equals", "contains") if isinstance(sig.get(k), str) and "{name}" in sig[k]]
+    tested = False
+    if sig.get("equals_name"):
+        tested = True
+        if text is None or not (text == ctx.name if cs else _norm(text) == _norm(ctx.name)):
+            return False
+    for k in named:
+        tested = True
+        if not holds(k):
+            return False
     if sig.get("exists"):
-        return v is not _MISSING
-    if v is _MISSING or v is None:
-        return False
+        tested = True
+        if v is _MISSING:
+            return False
     if sig.get("non_empty"):
-        return v not in ("", [], {}) and v is not False
-    if not isinstance(v, str):
-        return False
-    if "contains" in sig:
-        return _fill(sig["contains"], ctx.name).casefold() in v.casefold()
-    if "equals" in sig:
-        want = _fill(sig["equals"], ctx.name)
-        return v == want if sig.get("case_sensitive") else _norm(v) == _norm(want)
-    return False
+        tested = True
+        if v is _MISSING or v is None or v is False or v in ("", [], {}):
+            return False
+    for k in ("contains", "equals"):
+        if k in sig and k not in named:
+            tested = True
+            if not holds(k):
+                return False
+    return tested
 
 
 def _marker_hit(marker: dict, ctx: _Ctx) -> bool:
@@ -572,23 +596,41 @@ def _allowed_hosts(rule: dict, name: str) -> set[str]:
     return {h for h in hosts if h}
 
 
+def _sign_in_phrase(s: str) -> str | None:
+    low = " ".join(s.casefold().split())
+    return next((m for m in SIGN_IN_MESSAGE if m in low), None)
+
+
 def _json_sign_in(node) -> str | None:
-    """The sign-in message in a JSON answer, wherever it sits (any key, any depth, lists included), or None. A message from the
-    site that asks the visitor to sign in is a refusal, never a record and never a missing account."""
-    stack, seen = [node], 0
-    while stack and seen < JSON_NODE_LIMIT:
-        cur = stack.pop()
+    """The sign-in message in a parsed JSON answer (so \\u escapes are already decoded), wherever it sits: any string value, any
+    key, any depth, lists included. A message from the site that asks the visitor to sign in is a refusal, never a record and
+    never a missing account. The walk has a node limit and a depth limit; when it stops before every value and key has been
+    seen, the answer was not read in full and ``JSON_UNREAD`` comes back, which is no answer either. None means all of it
+    was read and holds no sign-in message."""
+    stack, seen, cut = [(node, 0)], 0, False
+    while stack:
+        if seen >= JSON_NODE_LIMIT:
+            return JSON_UNREAD
+        cur, depth = stack.pop()
         seen += 1
         if isinstance(cur, str):
-            low = " ".join(cur.casefold().split())
-            for m in SIGN_IN_MESSAGE:
-                if m in low:
-                    return m
-        elif isinstance(cur, dict):
-            stack.extend(cur.values())
-        elif isinstance(cur, list):
-            stack.extend(cur)
-    return None
+            found = _sign_in_phrase(cur)
+            if found:
+                return found
+        elif isinstance(cur, (dict, list)):
+            if depth >= JSON_DEPTH_LIMIT:
+                cut = True
+                continue
+            if isinstance(cur, dict):
+                for key, val in cur.items():
+                    seen += 1
+                    found = _sign_in_phrase(key) if isinstance(key, str) else None
+                    if found:
+                        return found
+                    stack.append((val, depth + 1))
+            else:
+                stack.extend((val, depth + 1) for val in cur)
+    return JSON_UNREAD if cut else None
 
 
 def _block_text(ctx: _Ctx, *, weak_any_size: bool = False) -> str | None:
@@ -631,8 +673,13 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
         return out(UNKNOWN, "OFF_SITE_REDIRECT", f"the request ended on {fh}, outside this site's own hosts")
     if LOGIN_PATH.search(fin_path + ("?" + fin.query if fin.query else "")) and not LOGIN_PATH.search(req_path):
         return out(BLOCKED, "LOGIN_REQUIRED", "redirected to a login page")
-    if ctx.json is not _MISSING and _json_sign_in(ctx.json):
-        return out(BLOCKED, "LOGIN_REQUIRED", "the answer carries a sign-in message; this is not evidence about the account")
+    if ctx.json is not _MISSING:
+        sign_in = _json_sign_in(ctx.json)
+        if sign_in == JSON_UNREAD:
+            return out(UNKNOWN, "JSON_NOT_READ_IN_FULL", "the JSON answer is too large or too deeply nested to be read for a sign-in "
+                                                         "message; this is not evidence about the account")
+        if sign_in:
+            return out(BLOCKED, "LOGIN_REQUIRED", "the answer carries a sign-in message; this is not evidence about the account")
     if status >= 500:
         if _block_text(ctx):
             return out(BLOCKED, "CHALLENGE_PAGE", f"HTTP {status} with a challenge page")

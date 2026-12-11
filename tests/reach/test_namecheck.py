@@ -995,3 +995,60 @@ def test_a_json_answer_without_a_sign_in_message_is_read_as_before():
     rule = RULES["by_id"]["github"]
     st, body = spec(rule, "exists")
     assert site(rule, "fixtureowl", net_with(rule, st, body, name="fixtureowl"))["state"] == h.EXISTS
+
+
+def _github(body, name="alice", status=200):
+    rule = RULES["by_id"]["github"]
+    return site(rule, name, net_with(rule, status, body, name=name))
+
+
+@pytest.mark.parametrize("body", [
+    '{"login":"alice","note":"p\\u006cease l\\u006fg in"}',                              # the phrase written with escapes
+    '{"login":"alice","pl\\u0065ase sign in":true}',                                  # the phrase is a key
+    '{"login":"alice","a":{"b":[{"please log in":1}]}}',
+    '{"login":"alice","a":' + '[' * 90 + '"you must be logged in"' + ']' * 90 + '}',    # deep, but inside the depth limit
+])
+def test_a_sign_in_phrase_in_a_key_or_an_escaped_string_is_no_answer(body):
+    r = _github(body)
+    assert (r["state"], r["error_code"]) == (h.BLOCKED, "LOGIN_REQUIRED"), (body[:80], r)
+
+
+def test_a_json_answer_the_walk_could_not_read_to_the_end_is_no_answer():
+    many = '{"login":"alice","message":"please log in","items":[' + ",".join(['""'] * (h.JSON_NODE_LIMIT + 10)) + "]}"
+    deep = '{"login":"alice","a":' + "[" * (h.JSON_DEPTH_LIMIT + 20) + '"x"' + "]" * (h.JSON_DEPTH_LIMIT + 20) + "}"
+    for body in (many, deep):
+        r = _github(body)
+        assert (r["state"], r["error_code"]) == (h.UNKNOWN, "JSON_NOT_READ_IN_FULL"), (body[:60], r)
+    assert h._json_sign_in({"a": [""] * (h.JSON_NODE_LIMIT + 10)}) == h.JSON_UNREAD
+    assert h._json_sign_in({"a": [""] * 100, "b": {"c": "fine"}}) is None
+
+
+def test_a_body_that_is_not_json_falls_back_to_the_text_rules():
+    r = _github('{"login":"alice", "message":"please log in"')                          # cut: it does not parse
+    assert (r["state"], r["error_code"]) == (h.UNKNOWN, "NO_POSITIVE_MARKER"), r
+
+
+@pytest.mark.parametrize("marker", [
+    {"type": "json_field", "path": "login", "exists": True, "equals": "{name}"},
+    {"type": "json_field", "path": "login", "non_empty": True, "contains": "{name}"},
+    {"type": "json_field", "path": "login", "exists": True, "non_empty": True, "equals_name": True},
+    {"type": "json_field", "path": "login", "exists": True, "equals_name": True, "contains": "{name}"},
+])
+def test_a_marker_that_also_compares_the_name_is_the_and_of_all_its_tests(marker):
+    rule = copy.deepcopy(RULES["by_id"]["github"])
+    rule["presence"]["marker"] = marker
+    assert h.validate_rule(rule) == [], marker
+    other = site(rule, "alice", net_with(rule, 200, '{"login":"bob"}', name="alice"))
+    assert (other["state"], other["error_code"]) == (h.UNKNOWN, "NO_POSITIVE_MARKER"), (marker, other)
+    assert site(rule, "alice", net_with(rule, 200, '{"login":"Alice"}', name="alice"))["state"] == h.EXISTS
+    assert site(rule, "alice", net_with(rule, 200, '{"login":""}', name="alice"))["state"] == h.UNKNOWN
+
+
+def test_every_test_of_a_json_field_signal_must_hold_and_one_without_a_test_never_does():
+    ctx = h._Ctx(h._normalize(Resp(200, '{"a":"x","b":null}'), "https://x.example/"), "alice")
+
+    def hit(**sig):
+        return h._signal_hit({"type": "json_field", **sig}, ctx)
+    assert hit(path="a", exists=True, contains="x") and not hit(path="a", exists=True, contains="y")
+    assert hit(path="b", exists=True) and not hit(path="b", non_empty=True) and not hit(path="c", exists=True)
+    assert not hit(path="a", exists=False)
