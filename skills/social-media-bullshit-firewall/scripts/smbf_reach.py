@@ -395,15 +395,16 @@ class _TextExtractor(HTMLParser):
 
 
 _TITLE_OPEN = re.compile(r"<title(?=[\s/>])[^>]*>", re.I)
-_TITLE_CLOSE = re.compile(r"</title", re.I)
+_TITLE_CLOSE = re.compile(r"</title\s*>", re.I)       # an end tag a parser honours: "</title" with no ">" or "</titlefoo>" is not one
 UNCLOSED_TITLE_MAX = 200      # an unclosed title ends after this many characters (or at the next tag) and does not swallow the page
 MAX_UNCLOSED_TITLES = 20      # how many titles of one page are ended this way
 
 
-def _end_unclosed_title(html: str) -> str:
-    """The page with a closing tag put into a title that is never closed, so that the rest of the page stays text of the page
-    (a parser would otherwise read all of it as the title)."""
-    pos, ended = 0, 0
+def _end_unclosed_title(html: str) -> tuple[str, str]:
+    """(the page with a closing tag put into every title that is never closed, so that the rest of the page stays text of the
+    page (a parser would otherwise read all of it as the title); the text those titles held, as a visitor would read it before
+    the rest of the page). The cut only decides what is shown as the title: nothing of the page is lost to the checks."""
+    pos, ended, held = 0, 0, []
     while ended < MAX_UNCLOSED_TITLES:
         m = _TITLE_OPEN.search(html, pos)
         if not m:
@@ -416,14 +417,17 @@ def _end_unclosed_title(html: str) -> str:
         lt = html.find("<", m.end(), cut)
         if lt != -1:
             cut = lt
+        held.append(html[m.end():cut] + (" " if lt != -1 else ""))      # a cut in the middle of the text rejoins it with the rest
         html = html[:cut] + "</title>" + html[cut:]
         pos, ended = cut + len("</title>"), ended + 1
-    return html
+    return html, _html.unescape("".join(held))
 
 
 def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
-    """Readable text plus page metadata. Raises _Budget if the page takes too long to parse."""
-    html = _end_unclosed_title(html)
+    """Readable text plus page metadata. Raises _Budget if the page takes too long to parse. ``doc_text`` is the text of the page
+    with the text of titles that were never closed (and were ended here) put in front of it, the same as ``text`` for a page
+    whose titles are closed: every check of what the page says reads it, though those titles are shown as the title."""
+    html, cut_title = _end_unclosed_title(html)
     ex = _TextExtractor()
     deadline = time.monotonic() + budget
     for i in range(0, len(html), 32768):
@@ -434,9 +438,13 @@ def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
         ex.close()
     except Exception:  # noqa: BLE001 - a malformed tail never matters for text extraction
         pass
+
+    def tidy(raw: str) -> str:
+        lines = [re.sub(r"[ \t ]+", " ", ln).strip() for ln in raw.split("\n")]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
     raw = "".join(ex.parts)
-    lines = [re.sub(r"[ \t ]+", " ", ln).strip() for ln in raw.split("\n")]
-    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    text = tidy(raw)
     published = ex.meta.get("article:published_time") or ex.meta.get("og:published_time") or ex.meta.get("date") \
         or ex.meta.get("datepublished") or ex.meta.get("pubdate") or ""
     ld = {}
@@ -450,7 +458,7 @@ def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
                 for k in ("headline", "datePublished", "dateModified"):
                     if k in o and k not in ld and isinstance(o[k], str):
                         ld[k] = o[k][:200]
-    return {"text": text, "title": " ".join(ex.title.split())[:300], "canonical": ex.canonical,
+    return {"text": text, "title": " ".join(ex.title.split())[:300], "doc_text": tidy(cut_title + raw) if cut_title else text, "canonical": ex.canonical,
             "published": published[:100] or ld.get("datePublished", ""), "modified": ld.get("dateModified") or ex.meta.get("article:modified_time", ""),
             "headline": ld.get("headline", ""), "description": (ex.meta.get("og:description") or ex.meta.get("description") or "")[:500],
             "site_name": ex.meta.get("og:site_name", "")[:200], "author": ex.meta.get("author", "")[:200],
@@ -528,6 +536,7 @@ class _Run:
         self.shell = False           # the page was an empty or script-rendered shell
         self.robots: dict[str, tuple] = {}     # origin (scheme and host) -> the robots.txt answer, so a hop of the same origin asks once
         self.page_t0 = None          # set when a page fetch starts: its robots.txt reads and hops share one deadline
+        self.last_final: str | None = None     # the URL the last request ended on (what a fetcher that follows redirects reports)
         self.fetched_at = _utc(reach.now)
 
     @property
@@ -645,6 +654,7 @@ class Reach:
         att = {"n": len(run.attempts) + 1, "backend": backend, "url": url, "method": "GET", "http_status": None,
                "outcome": "skipped", "error_code": None, "skipped": False, "elapsed_ms": None}
         run.attempts.append(att)
+        run.last_final = None
         why = url_problem(url)
         if why:
             att.update(skipped=True, error_code=BAD_INPUT)
@@ -705,6 +715,7 @@ class Reach:
             run.fail(UPSTREAM_BROKEN, f"the fetcher returned an unusable response ({exc})")
             return None
         att.update(outcome="response", http_status=resp.status)
+        run.last_final = resp.url
         final_host = _host(resp.url)
         if not final_host:
             att.update(outcome="error", error_code=UPSTREAM_BROKEN)
@@ -847,8 +858,13 @@ class Reach:
                 if run.status in (REFUSED_BY_GUARD, RATE_LIMITED):
                     return False                   # a refusal is never read as "allowed"
                 seen = run.attempts[-1].get("http_status") if run.attempts else None
-                usable = seen if isinstance(seen, int) and seen >= 400 else None      # a 200 here means an off-host redirect
-                answer = (usable, None, False)
+                # only a 4xx from the robots.txt address itself is the site's "no rules"; an answer from anywhere else (another
+                # host, scheme, port, path or query: a fetcher that followed a redirect) is no answer, whatever its status
+                moved = run.last_final is not None and self._place(run.last_final) != self._place(robots)
+                usable = seen if isinstance(seen, int) and seen >= 400 and not moved else None
+                answer, redirected = (usable, None, False), moved
+                if moved:
+                    run.status, run.error = OK, None      # what the request failed with is not what this site's robots.txt says
                 verdict, msg = smbf_robots.judge(*answer, url, TOOL_NAME)
                 if verdict == smbf_robots.ALLOWED:
                     run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
@@ -938,7 +954,7 @@ class Reach:
             run.fail(UNREADABLE, f"parsing took longer than {PARSE_BUDGET_SECONDS:.0f} s; the page was dropped")
             return None
         text, low = page["text"], html[:300_000].lower()
-        text_low = text.lower()
+        text_low = page["doc_text"].lower()        # a title that was never closed is text of the page for every check below
         final = urllib.parse.urlsplit(resp.url)
         req = urllib.parse.urlsplit(url)
         short = len(text) < SHORT_TEXT

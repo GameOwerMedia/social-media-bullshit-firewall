@@ -311,6 +311,80 @@ Fixed
   (to another host, another scheme, a www. name, or another path) means the rules could not be checked (`ROBOTS_UNCHECKED`).
 - Readers: the page title is part of the text read for a bot check on an error page (a 404 or 410 whose title says "Just a moment..."
   is `PLATFORM_BLOCKED`), and a title that is never closed ends after 200 characters instead of swallowing the page.
+- Answer gate: before numbers are read, and before the injection scan, every format character, every control character except tab and
+  newline (NUL included) and the combining grapheme joiner are removed from the sentence and from the span, so none of them can split a
+  number (`10` plus a joiner plus a subscript is one number) or hide an instruction. Digits that run into a number character (`10` in
+  `10` plus a superscript, `1` in `1` plus a half sign) are part of a longer number and are never a number of their own.
+- Answer gate: a question that carries any citation marker, a malformed one included, is judged like any cited sentence (UNSUPPORTED at G3
+  when the marker is malformed); only a question with no marker, name, number or date is still NON-FACTUAL.
+- robots.txt, readers: an answer to the robots.txt request that came from any other address than the one asked (another host, scheme,
+  port, path or query) means the rules could not be checked (`ROBOTS_UNCHECKED`) whatever its status, 4xx included, and is not kept for
+  the origin; only a 4xx from the robots.txt address itself is "no rules".
+- Readers: a title is taken as closed only by an end tag a parser honours (`</title>`, not `</title` or `</titlefoo>`), and the text of a
+  title that was never closed is read with the text of the page for every bot-check and sign-in check, though it is shown as the title.
+- Account check: a sign-in message under a key that the JSON answer repeats is found whichever of the repeated values holds it.
+
+Tests
+
+- The User-Agent is asserted on the wire for the research engine's page and search fetches, the readers, the account check and
+  the post reader, using the real fetcher with only DNS and the connection replaced.
+
+Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md).
+
+## 0.2.0 (2026-12-10, not tagged)
+
+Added
+
+- Media path (`smbf.py media`, `check --media/--clip/--frames/--ocr/--speech`): exiftool, c2patool, yt-dlp, ffmpeg, rapidocr,
+  faster-whisper, all optional, all subprocesses.
+- Real, opt-in stealth fetch (`--stealth`, `SMBF_STEALTH=1`): headless Chromium with a realistic fingerprint, a Chrome-TLS
+  impersonating second tier, a route guard, no cookies, no CAPTCHA solving; reports say "stealth: on" and the backend.
+- BULLSHIT LEVEL: AI text and AI media are separate named parts, up to 50 points each, strong signals only (combined
+  confidence >= 0.60). Signals carry a `modality`.
+- WHOIS port-43 fallback when RDAP has no answer. MCP server supports mcp 2.x (`MCPServer`) and has an `analyze_media` tool.
+- Video teardown: rea-video (JuneYaooo, Apache-2.0, commit 70a0d5e) vendored in `vendor/rea-video` with its LICENSE, NOTICE and a
+  list of our changes; offline by default, no ChatCut, no installer, no remake or capsule commands; online options behind
+  `--teardown-allow-online` and the user's yes. `smbf.py teardown`, `rea`, `check --teardown`, MCP `teardown_video`, report
+  section "Video teardown (rea-video)", docs/video-teardown.md, requirements-teardown.txt.
+- Influencer rating (`smbf_rating.py`, schema `smbf.rating/1`): INFLUENCER RATING 0-100 (risk) of a public account, its own scale,
+  never part of the BULLSHIT LEVEL; no data is UNKNOWN, never zero; interpretive parts count only after two judges of different
+  model families (VERIFIED, else SINGLE_FAMILY, UNVERIFIED or SPLIT). Online only through official public APIs (Bluesky AppView,
+  Mastodon, YouTube Data API with the user's own key). `smbf.py rating`, `check --rating`, MCP `influencer_rating`,
+  docs/influencer-rating.md.
+- Double check for every agent: `smbf_crossexam` calls two judges from two different model families (anthropic, openai, google,
+  xai, aimlapi, local) or takes the host agent's own answer; SINGLE_FAMILY and UNVERIFIED are stated, never hidden. MCP tools
+  `judge_pack` and `cross_exam`.
+- Install in one command: `install.sh`, `install.ps1`, `uvx` from the git URL, Claude Code plugin and marketplace,
+  `gemini-extension.json`, `GEMINI.md`, `.claude/CLAUDE.md`, Cursor and Windsurf rules, Copilot instructions, MCP snippets
+  (docs/install.md), `smbf.py mcp --list`, a real stdio MCP smoke test. Optional tools are found through environment variables,
+  `SMBF_TOOLS_DIR` or PATH; no machine-specific default path remains.
+- License: Apache License 2.0 (LICENSE, a short NOTICE, TRADEMARKS.md). Public README with trailer and a media note.
+- `smbf.py doctor --require NAMES` exits 1 when a named tool is missing. Plugin icon, issue and pull-request templates,
+  Dependabot for GitHub Actions and pip, `.gitattributes` and a longer `.gitignore`.
+
+Security (from the independent audit of 2026-12-10)
+
+- Report text is inert: everything that comes from a post, a page, OCR or a transcript is escaped before it reaches `report.md`
+  (no remote image, no raw HTML, no clickable or javascript: link, no terminal control characters). New `smbf_md.py`.
+- The page-text parser is linear: the two quadratic regular expressions are gone, input is capped at 2 MB for parsing with a
+  clear note, and a hostile 256 KB page is parsed in milliseconds instead of many seconds.
+- One network guard (`smbf_net.py`): a host is resolved once, every answer is checked, and the connection goes to a checked
+  address (DNS rebinding closed for the page fetch and the WHOIS socket). Carrier-grade NAT (100.64.0.0/10), IPv4-mapped,
+  IPv4-compatible and NAT64 IPv6 forms, 6to4, Teredo and other reserved ranges are refused. Environment proxies are ignored.
+- `--clip` runs yt-dlp through a local guard proxy (`smbf_clipguard.py`) that applies the same rule to every hop, redirects
+  included. Plain `http://` clips and unusual ports are refused (reported as `REFUSED`).
+- The stealth guard fails closed on any error, and a page that was not put offline after a failed guard setup is discarded.
+- A timeout now ends the whole process group on Linux and macOS (each tool starts in its own session), as it already did on
+  Windows. Child programs and the stealth worker get a whitelisted environment: no API keys, no proxies.
+- MCP `check_post` no longer takes a stealth argument; stealth over MCP needs `SMBF_STEALTH=1` in the server's environment.
+  AGENTS.md, README, SECURITY.md and the code agree.
+- RapidOCR no longer downloads a model unless `SMBF_OCR_ALLOW_DOWNLOAD=1`.
+- The installers validate `--dir` before replacing anything (they used to delete whatever it pointed at), accept `--ref`, and
+  no longer claim they never touch agent config.
+- SECURITY.md lists every environment variable the code reads and why.
+
+Fixed
+
 - `doctor` no longer reports a tool as present with an empty path, and exits non-zero when a required tool is missing.
 - A refused handle-lookup option raises an error instead of an `assert` (which `python -O` removes).
 - The sample report is marked as a hand-written illustration; the rating shows an "uncalibrated heuristic" line.

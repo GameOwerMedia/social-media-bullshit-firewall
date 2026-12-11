@@ -278,3 +278,77 @@ def test_a_robots_read_that_ran_out_of_time_is_not_kept_for_the_origin():
     run = cr._Run(r, "web", "https://a.example/p")
     assert r._robots_allows(run, "https://a.example/p") is False
     assert "https://a.example" not in run.robots
+
+
+class Stubborn:
+    """A fetcher that takes ``follow_redirects`` but follows redirects anyway, and reports the address it ended on."""
+
+    def __init__(self, routes):
+        self.routes, self.calls = routes, []
+
+    def __call__(self, url, method="GET", headers=None, *, follow_redirects=True, deadline=None):
+        self.calls.append(url)
+        return self.routes[url]
+
+
+ROBOTS_MOVED = ["https://b.example/robots.txt", "http://a.example/robots.txt", "https://a.example:8443/robots.txt",
+                "https://a.example/other.txt", "https://a.example/robots.txt?x=1", "https://www.a.example/robots.txt"]
+
+
+@pytest.mark.parametrize("final", ROBOTS_MOVED)
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 451, 200])
+def test_a_robots_txt_answer_from_another_address_is_could_not_check_whatever_its_status(final, status):
+    start = "https://a.example/robots.txt"
+    for read, target in (("web", "https://a.example/p"), ("feed", "https://a.example/p")):
+        plain = (FakeNet().add(start, status, "User-agent: *\nAllow: /\n" if status == 200 else "nothing", final_url=final)
+                 .add(target, 200, ARTICLE, HTML))
+        stubborn = Stubborn({start: Resp(status, "nothing", {}, final), target: Resp(200, ARTICLE, HTML, target)})
+        for net, calls in ((plain, plain.urls), (stubborn, lambda: stubborn.calls)):
+            reach = mk(net)[0]
+            res = getattr(reach, read)(target)
+            assert res["status"] == "ROBOTS_UNCHECKED" and res["error"]["code"] == "ROBOTS_UNCHECKED", (read, final, status, res["status"])
+            assert res["error"]["final"] is True and calls() == [start], (read, final, status, calls())
+
+
+def test_a_4xx_answer_from_the_robots_txt_address_itself_is_still_no_rules():
+    start = "https://a.example/robots.txt"
+    for status in (400, 401, 403, 404, 410, 451):
+        stubborn = Stubborn({start: Resp(status, "nothing", {}, start), "https://a.example/p": Resp(200, ARTICLE, HTML, "https://a.example/p")})
+        assert mk(stubborn)[0].web("https://a.example/p")["status"] == "OK", status
+        assert stubborn.calls == [start, "https://a.example/p"], status
+
+
+def test_a_robots_txt_answer_from_another_address_is_not_kept_for_the_origin():
+    start = "https://a.example/robots.txt"
+    net = Stubborn({start: Resp(404, "nothing", {}, "https://b.example/robots.txt"), "https://a.example/p": Resp(200, ARTICLE, HTML, "https://a.example/p")})
+    reach, _ = mk(net)
+    assert reach.web("https://a.example/p")["status"] == "ROBOTS_UNCHECKED"
+    assert reach.web("https://a.example/p")["status"] == "ROBOTS_UNCHECKED" and net.calls == [start, start]       # asked again, never cached
+
+
+def test_a_title_closed_without_its_greater_than_sign_does_not_swallow_the_page():
+    body = "<p>Revenue rose 12 percent in the quarter according to the filing, and the board met on a cold morning.</p></body></html>"
+    for closer in ("</title", "</title2>", "</titlefoo>", "</title <p>"):
+        page = cr.html_to_text(f"<html><title>Quarterly results{closer}{body}")
+        assert "Revenue rose 12 percent" in page["text"], closer
+        assert page["title"].startswith("Quarterly results"), closer
+        assert _web(f"<html><title>Quarterly results{closer}{body}")["status"] == "OK", closer
+    for closer in ("</title", "</titlefoo>"):
+        blocked = f"<html><title>Page{closer}<p>" + "Plain filler words. " * 40 + "Verify you are human</p></body></html>"
+        assert _web(blocked, 404)["status"] == "PLATFORM_BLOCKED", closer
+    closed = cr.html_to_text("<html><title>Quarterly results</title >" + body)
+    assert closed["title"] == "Quarterly results" and closed["doc_text"] == closed["text"]
+
+
+def test_the_text_of_a_title_that_was_cut_is_checked_like_the_text_of_a_closed_title():
+    filler = "<p>" + "The harbour council met on a cold morning. " * 20 + "</p>"
+    split = "a " * 95                                                    # 190 characters: the cut after 200 falls inside the phrase
+    bot = f"<html><title>{split}verify you are human{filler}</html>"
+    assert cr.html_to_text(bot)["title"] == ("a " * 95 + "verify you")[:200].strip()
+    page = cr.html_to_text(bot)
+    assert "verify you are human" in page["doc_text"] and "verify you are human" not in page["text"]
+    assert _web(bot)["status"] == "PLATFORM_BLOCKED"
+    login = f'<html><title>{split}please sign in to continue<input type="password">{filler}</html>'
+    assert _web(login)["status"] == "LOGIN_REQUIRED"
+    plain = f"<html><title>{split}and then some<input>{filler}</html>"
+    assert _web(plain)["status"] == "OK"

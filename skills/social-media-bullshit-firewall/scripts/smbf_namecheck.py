@@ -432,6 +432,23 @@ def _normalize(raw, request_url: str) -> _Resp:
 _MISSING = object()
 
 
+class _Obj(dict):
+    """A parsed JSON object that remembers every value of a key the answer repeats. As a dict it holds the last one, as every
+    reader of JSON does; ``earlier`` holds the (key, value) pairs it replaced, for the sign-in walk to read."""
+
+    __slots__ = ("earlier",)
+
+
+def _object(pairs) -> _Obj:
+    obj = _Obj()
+    obj.earlier = []
+    for key, val in pairs:
+        if key in obj:
+            obj.earlier.append((key, obj[key]))
+        obj[key] = val
+    return obj
+
+
 def _jget(obj, path: str):
     cur = obj
     if path == "":
@@ -467,7 +484,7 @@ class _Ctx:
         if not self._parsed:
             self._parsed = True
             try:
-                self._json = json.loads(self.text)
+                self._json = json.loads(self.text, object_pairs_hook=_object)
             except (ValueError, RecursionError, MemoryError):
                 self._json = _MISSING
         return self._json
@@ -622,7 +639,7 @@ def _json_sign_in(node) -> str | None:
                 cut = True
                 continue
             if isinstance(cur, dict):
-                for key, val in cur.items():
+                for key, val in list(cur.items()) + list(getattr(cur, "earlier", ())):
                     seen += 1
                     found = _sign_in_phrase(key) if isinstance(key, str) else None
                     if found:

@@ -87,8 +87,15 @@ _QUOTE_MAP.update({ord(c): "-" for c in "‐‑‒–—―−﹘﹣－"})
 _ZERO_WIDTH = {0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD, 0x200E, 0x200F}
 
 
+def is_hidden(ch: str) -> bool:
+    """A character that shows nothing and only changes how the characters around it read: any format character (category Cf),
+    any control character except tab and newline (NUL included), and the combining grapheme joiner."""
+    cat = unicodedata.category(ch)
+    return cat == "Cf" or (cat == "Cc" and ch not in "\t\n") or ch == "\u034f"
+
+
 def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool = False,
-                       keep: tuple[str, ...] = ("No",)) -> tuple[str, list[int], list[int]]:
+                       keep: tuple[str, ...] = ("No",), hidden: bool = False) -> tuple[str, list[int], list[int]]:
     """(normalised, starts, ends). starts[i] and ends[i] give the half-open range of the ORIGINAL text that
     produced normalised character i, so a match can be mapped back to the stored text.
 
@@ -100,7 +107,8 @@ def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool 
     With keep_newlines a whitespace run that holds a line break becomes one newline instead of a space, so a
     pattern that stops at the end of a line still does. ``keep`` names the Unicode categories of number characters that stay
     as written (default: No, as above); the answer gate adds Nl (a roman numeral), the injection scan passes () and reads the
-    fully folded text."""
+    fully folded text. With ``hidden`` every character ``is_hidden`` names is dropped as well, so it can neither split a word or
+    a number nor hide one."""
     out: list[str] = []
     starts: list[int] = []
     ends: list[int] = []
@@ -109,13 +117,13 @@ def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool 
     while i < n:
         ch = text[i]
         cp = ord(ch)
-        if cp in _ZERO_WIDTH:
+        if cp in _ZERO_WIDTH or (hidden and is_hidden(ch)):
             i += 1
             continue
         if ch.isspace():
             j = i
             has_newline = False
-            while j < n and (text[j].isspace() or ord(text[j]) in _ZERO_WIDTH):
+            while j < n and (text[j].isspace() or ord(text[j]) in _ZERO_WIDTH or (hidden and is_hidden(text[j]))):
                 if text[j] in "\n\r":
                     has_newline = True
                 j += 1
@@ -134,7 +142,8 @@ def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool 
             i = j
             continue
         j = i + 1
-        while j < n and unicodedata.category(text[j]) in ("Mn", "Me") and ord(text[j]) not in _ZERO_WIDTH:
+        while (j < n and unicodedata.category(text[j]) in ("Mn", "Me") and ord(text[j]) not in _ZERO_WIDTH
+               and not (hidden and is_hidden(text[j]))):
             j += 1
         chunk = text[i:j]
         if len(chunk) == 1 and cp in _QUOTE_MAP:

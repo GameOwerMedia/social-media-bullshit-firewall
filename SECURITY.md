@@ -44,8 +44,9 @@ personal data in a report.
   variable is set; it makes one request per site, stops at the first block, and has no MCP tool.
 - **The third-party reader proxy** (`read --allow-third-party jina web URL --via jina`) is off, is command line only (no MCP argument), and
   sends the address you read to a third party; it is never tried after a block, a login or a robots refusal.
-- **robots.txt** is read by `read web`, `read feed` and `research fetch` under one rule (RFC 9309, `smbf_robots.py`): a 4xx answer means no
-  rules; a 5xx answer, an unreachable file or any redirect of robots.txt itself (it is never followed) means the page is not fetched (`ROBOTS_UNCHECKED`, "assumed
+- **robots.txt** is read by `read web`, `read feed` and `research fetch` under one rule (RFC 9309, `smbf_robots.py`): a 4xx answer from the
+  robots.txt address itself means no rules; a 5xx answer, an unreachable file or any redirect of robots.txt itself (it is never followed; an answer
+  that came from another address than the one asked counts as one, whatever its status) means the page is not fetched (`ROBOTS_UNCHECKED`, "assumed
   disallowed", not a statement by the site); a file longer than the 512,000-byte read limit is cut and read as "could not check" (its rules are not guessed). `--ignore-robots` (for
   `read` and for `research fetch`) is a command-line option only; no MCP argument turns it on. The post reader of `check` does not read
   robots.txt, by decision: it opens the one post address the user pasted, like a browser, and does not crawl.

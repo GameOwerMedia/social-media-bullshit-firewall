@@ -181,3 +181,14 @@ def test_the_shared_policy_has_the_documented_limit():
     assert smbf_robots.judge(404, "", False, PAGE, "x")[0] == smbf_robots.ALLOWED
     assert smbf_robots.judge(503, "", False, PAGE, "x")[0] == smbf_robots.UNCHECKED
     assert smbf_robots.judge(None, None, False, PAGE, "x")[0] == smbf_robots.UNCHECKED
+
+
+@pytest.mark.parametrize("final", ["https://elsewhere.example/robots.txt", "http://news.example.com/robots.txt",
+                                   "https://news.example.com:8443/robots.txt", "https://news.example.com/other.txt",
+                                   "https://news.example.com/robots.txt?x=1"])
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 451])
+def test_a_4xx_robots_answer_from_another_address_is_could_not_check(tmp_path, final, status):
+    net = Net((status, b"nothing", {"url": final}))
+    eng, st = engine(tmp_path, net)
+    out = eng.fetch(PAGE)
+    assert out["robots"] == "ROBOTS_UNCHECKED" and net.calls == [ROBOTS], (final, status)
