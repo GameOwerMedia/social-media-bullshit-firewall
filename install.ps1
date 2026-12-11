@@ -211,6 +211,13 @@ $Smbf = Join-Path $Src 'scripts\smbf.py'
 if (-not $DryRun) {
   $v = Invoke-Py @($Smbf, '--version'); if ($LASTEXITCODE -ne 0) { Die 'the engine did not start' }
   Say "SMBF: engine ok ($v)"
+  # the module rule packs (scripts\rules\*.json) travel with the scripts: check they arrived, and that the modules start
+  foreach ($a in $targets) {
+    $dd = SkillsDir $a
+    if (-not (Test-Path -LiteralPath (Join-Path $dd "$Skill\scripts\rules\money-claims.json"))) { Die "the rule packs did not arrive in $dd\$Skill\scripts\rules" }
+  }
+  $null = Invoke-Py @($Smbf, 'modules', '--json'); if ($LASTEXITCODE -ne 0) { Die 'the modules did not start' }
+  Say 'SMBF: modules ok (rule packs installed)'
 }
 
 # 4. optional MCP server

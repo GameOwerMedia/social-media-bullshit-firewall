@@ -79,6 +79,11 @@ jobs:
           test -s "$RUNNER_TEMP/check/report.md"
           python "$SMBF" handle doctor > /dev/null                # the rule file came with the installed skill (offline, no network)
           python "$SMBF" read sources > /dev/null
+          python "$SMBF" modules > /dev/null                      # the modules and their rule packs came with the installed skill
+          EX="$GITHUB_WORKSPACE/examples/modules"
+          for m in money trend career ads reviews catfish youtube guru; do python "$SMBF" "$m" --input "$EX/$m.json" > /dev/null; done
+          python "$SMBF" deepfake --input "$EX/deepfake.json" > /dev/null || test $? -eq 3     # a skeleton: SKIPPED, exit 3
+          python "$SMBF" call-spbf --input "$EX/call-spbf.json" > /dev/null || test $? -eq 3  # asleep unless SPBF is configured: exit 3
       - name: install.ps1
         if: runner.os == 'Windows'
         shell: pwsh
@@ -98,3 +103,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python $smbf read sources | Out-Null
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          python $smbf modules | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $ex = Join-Path $env:GITHUB_WORKSPACE 'examples\modules'
+          foreach ($m in 'money','trend','career','ads','reviews','catfish','youtube','guru') {
+            python $smbf $m --input (Join-Path $ex "$m.json") | Out-Null
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          foreach ($m in 'deepfake','call-spbf') {
+            python $smbf $m --input (Join-Path $ex "$m.json") | Out-Null
+            if ($LASTEXITCODE -ne 3) { Write-Error "$m must exit 3 (skipped)"; exit 1 }
+          }

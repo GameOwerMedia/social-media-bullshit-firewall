@@ -138,6 +138,13 @@ done
 if [ "$DRY" = 0 ]; then
   "$PY" "$SRC/scripts/smbf.py" --version >/dev/null || die "the engine did not start"
   say "SMBF: engine ok ($("$PY" "$SRC/scripts/smbf.py" --version))"
+  # the module rule packs (scripts/rules/*.json) travel with the scripts: check they arrived, and that the modules start
+  for a in $TARGETS; do
+    d="$(skills_dir "$a")"
+    [ -f "$d/$SKILL/scripts/rules/money-claims.json" ] || die "the rule packs did not arrive in $d/$SKILL/scripts/rules"
+  done
+  "$PY" "$SRC/scripts/smbf.py" modules --json >/dev/null || die "the modules did not start"
+  say "SMBF: modules ok (rule packs installed)"
 fi
 
 # 4. optional MCP server
