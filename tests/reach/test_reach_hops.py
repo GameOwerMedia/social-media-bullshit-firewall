@@ -278,3 +278,50 @@ def test_a_robots_read_that_ran_out_of_time_is_not_kept_for_the_origin():
     run = cr._Run(r, "web", "https://a.example/p")
     assert r._robots_allows(run, "https://a.example/p") is False
     assert "https://a.example" not in run.robots
+
+
+class Stubborn:
+    """A fetcher that takes ``follow_redirects`` but follows redirects anyway, and reports the address it ended on."""
+
+    def __init__(self, routes):
+        self.routes, self.calls = routes, []
+
+    def __call__(self, url, method="GET", headers=None, *, follow_redirects=True, deadline=None):
+        self.calls.append(url)
+        return self.routes[url]
+
+
+ROBOTS_MOVED = ["https://b.example/robots.txt", "http://a.example/robots.txt", "https://a.example:8443/robots.txt",
+                "https://a.example/other.txt", "https://a.example/robots.txt?x=1", "https://www.a.example/robots.txt"]
+
+
+@pytest.mark.parametrize("final", ROBOTS_MOVED)
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 451, 200])
+def test_a_robots_txt_answer_from_another_address_is_could_not_check_whatever_its_status(final, status):
+    start = "https://a.example/robots.txt"
+    for read, target in (("web", "https://a.example/p"), ("feed", "https://a.example/p")):
+        plain = (FakeNet().add(start, status, "User-agent: *\nAllow: /\n" if status == 200 else "nothing", final_url=final)
+                 .add(target, 200, ARTICLE, HTML))
+        stubborn = Stubborn({start: Resp(status, "nothing", {}, final), target: Resp(200, ARTICLE, HTML, target)})
+        for net, calls in ((plain, plain.urls), (stubborn, lambda: stubborn.calls)):
+            reach = mk(net)[0]
+            res = getattr(reach, read)(target)
+            assert res["status"] == "ROBOTS_UNCHECKED" and res["error"]["code"] == "ROBOTS_UNCHECKED", (read, final, status, res["status"])
+            assert res["error"]["final"] is True and calls() == [start], (read, final, status, calls())
+
+
+def test_a_4xx_answer_from_the_robots_txt_address_itself_is_still_no_rules():
+    start = "https://a.example/robots.txt"
+    for status in (400, 401, 403, 404, 410, 451):
+        stubborn = Stubborn({start: Resp(status, "nothing", {}, start), "https://a.example/p": Resp(200, ARTICLE, HTML, "https://a.example/p")})
+        assert mk(stubborn)[0].web("https://a.example/p")["status"] == "OK", status
+        assert stubborn.calls == [start, "https://a.example/p"], status
+
+
+def test_a_robots_txt_answer_from_another_address_is_not_kept_for_the_origin():
+    start = "https://a.example/robots.txt"
+    net = Stubborn({start: Resp(404, "nothing", {}, "https://b.example/robots.txt"), "https://a.example/p": Resp(200, ARTICLE, HTML, "https://a.example/p")})
+    reach, _ = mk(net)
+    assert reach.web("https://a.example/p")["status"] == "ROBOTS_UNCHECKED"
+    assert reach.web("https://a.example/p")["status"] == "ROBOTS_UNCHECKED" and net.calls == [start, start]       # asked again, never cached
+

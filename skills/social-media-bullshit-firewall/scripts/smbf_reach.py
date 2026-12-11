@@ -528,6 +528,7 @@ class _Run:
         self.shell = False           # the page was an empty or script-rendered shell
         self.robots: dict[str, tuple] = {}     # origin (scheme and host) -> the robots.txt answer, so a hop of the same origin asks once
         self.page_t0 = None          # set when a page fetch starts: its robots.txt reads and hops share one deadline
+        self.last_final: str | None = None     # the URL the last request ended on (what a fetcher that follows redirects reports)
         self.fetched_at = _utc(reach.now)
 
     @property
@@ -645,6 +646,7 @@ class Reach:
         att = {"n": len(run.attempts) + 1, "backend": backend, "url": url, "method": "GET", "http_status": None,
                "outcome": "skipped", "error_code": None, "skipped": False, "elapsed_ms": None}
         run.attempts.append(att)
+        run.last_final = None
         why = url_problem(url)
         if why:
             att.update(skipped=True, error_code=BAD_INPUT)
@@ -705,6 +707,7 @@ class Reach:
             run.fail(UPSTREAM_BROKEN, f"the fetcher returned an unusable response ({exc})")
             return None
         att.update(outcome="response", http_status=resp.status)
+        run.last_final = resp.url
         final_host = _host(resp.url)
         if not final_host:
             att.update(outcome="error", error_code=UPSTREAM_BROKEN)
@@ -847,8 +850,13 @@ class Reach:
                 if run.status in (REFUSED_BY_GUARD, RATE_LIMITED):
                     return False                   # a refusal is never read as "allowed"
                 seen = run.attempts[-1].get("http_status") if run.attempts else None
-                usable = seen if isinstance(seen, int) and seen >= 400 else None      # a 200 here means an off-host redirect
-                answer = (usable, None, False)
+                # only a 4xx from the robots.txt address itself is the site's "no rules"; an answer from anywhere else (another
+                # host, scheme, port, path or query: a fetcher that followed a redirect) is no answer, whatever its status
+                moved = run.last_final is not None and self._place(run.last_final) != self._place(robots)
+                usable = seen if isinstance(seen, int) and seen >= 400 and not moved else None
+                answer, redirected = (usable, None, False), moved
+                if moved:
+                    run.status, run.error = OK, None      # what the request failed with is not what this site's robots.txt says
                 verdict, msg = smbf_robots.judge(*answer, url, TOOL_NAME)
                 if verdict == smbf_robots.ALLOWED:
                     run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
