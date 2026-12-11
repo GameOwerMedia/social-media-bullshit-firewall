@@ -75,7 +75,7 @@ Fixed
   parsed as far as 512,000 bytes and a rule cut in the middle is dropped. `read --ignore-robots` and `research fetch
   --ignore-robots` skip the check for one call; they exist on the command line only, not over MCP. The post reader of `check`
   opens the one pasted address like a browser and does not read robots.txt, by decision.
-- `handle check` refuses a repeated `--name` (and a repeated `--purpose`) before any request instead of checking the last one.
+- `handle check` refuses a repeated `--name` (BAD_NAME) and a repeated `--purpose` (PURPOSE_REFUSED) with exit 2 before any request instead of checking the last one.
 - `research fetch --query ... --kind primary` now stores the kind on every page fetched from the query results; before, only
   `--url` fetches kept it, so `research gaps` could not count those pages as primary.
 - `research_fetch` over MCP stores the `kind` it was given on pages fetched from a query id, as the command line does.

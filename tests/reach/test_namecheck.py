@@ -802,7 +802,7 @@ def test_cli_repeated_purpose_is_refused_before_any_request():
     out, err = io.StringIO(), io.StringIO()
     code = h.main(["check", "--name", "github", "--site", "github", "--purpose", PURPOSE, "--purpose", PURPOSE + " again", "--acknowledge-opt-in"],
                   http_get=net, stdout=out, stderr=err, now=now, env={})
-    assert code == 2 and "PURPOSE_REQUIRED" in err.getvalue() and net.calls == []
+    assert code == 2 and "PURPOSE_REFUSED" in err.getvalue() and "one purpose per call" in err.getvalue() and net.calls == []
 
 
 def test_cli_one_name_still_works():

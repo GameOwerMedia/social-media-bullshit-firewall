@@ -1025,7 +1025,7 @@ def main(argv=None, *, http_get=None, env=None, stdout=None, stderr=None, now=No
                 raise GuardrailRefusal("BAD_NAME", f"one name per call: --name was given {len(args.name)} times; "
                                                    "run one check for one name")
             if len(args.purpose) != 1:
-                raise GuardrailRefusal("PURPOSE_REQUIRED", f"state one purpose: --purpose was given {len(args.purpose)} times")
+                raise GuardrailRefusal("PURPOSE_REFUSED", f"one purpose per call: --purpose was given {len(args.purpose)} times")
             rep = check_username(args.name[0], args.site, acknowledge_opt_in=args.acknowledge_opt_in, purpose=args.purpose[0],
                                  http_get=fetch, rules=rl, env=env, now=now, clock=clock, sleep=sleep)
             if args.format == "text":
