@@ -66,7 +66,9 @@ agent write a Community-Notes-style check with sources: atomic claims, a verdict
 as opinions, AI text and AI media signals as separate evidence, bot, spam, repost and cross-post signals, coordinated posting,
 the public infrastructure of linked domains, and an opt-in lookup of public handles. Version 0.3.0 adds a deep-research engine
 (plan, search, fetch, evidence, gaps), an **answer gate** that checks the reasoning behind every verdict against the stored
-sources, an opt-in one-name account check, and readers for public content.
+sources, an opt-in one-name account check, and readers for public content. It also has ten **optional modules** (money claims, courses and gurus, trend pushing, career
+and job scams, ads, reviews, romance-scam chats, YouTube titles, a dormant call to the sister tool SPBF, a deepfake skeleton), each returning evidence with a confidence
+and never a verdict about a person ([docs/modules.md](docs/modules.md)), and a family block `bf.verdict/1` that the other Bullshit Firewall tools can read.
 
 > Status: version 0.3.0 (not tagged; install from `main` or a clone). The schema, validator, scoring, renderer, offline
 > signals, ingestion with fallbacks and an opt-in stealth fetch, the media path (exiftool, c2patool, yt-dlp, ffmpeg frames,
@@ -108,6 +110,7 @@ scored separately, up to 50 points each and only for strong signals; weak ones g
 | Linked domains | RDAP over HTTPS through the public bootstrap rdap.org (port-43 WHOIS as a fallback), DNS, hosting network and AS, and a HEAD request from your IP to each linked site to follow its redirect chain | domain age, registrar, hosting, cross-domain redirects |
 | Research | the host agent plans and searches; the engine fetches (public pages only), stores each page with its hash and date, finds copies, checks every quoted passage against the page | run folder with sources, evidence, gaps and a stop reason |
 | Answer gate | every factual sentence of a verdict's rationale must cite stored evidence and carry its numbers, dates, names and negations | sentences marked UNSUPPORTED (or removed), counts per label in the report |
+| Modules | optional, asked for with `check --module NAMES` or `--modules auto`: money, trend, career, ads, reviews, catfish, youtube, guru, deepfake (skeleton), and the dormant `call_spbf` ([docs/modules.md](docs/modules.md)) | section "Modules", and the part `modules` of the level (150); signals with a confidence, never a verdict |
 | Handles | opt-in adapter to the pinned maigret install, public handles only | site + public profile URL only |
 | Same name elsewhere | opt-in, one exact name on a few named sites, one request per site | EXISTS, NOT_FOUND, INVALID_NAME, BLOCKED or UNKNOWN, with the site's own answer; never an identity |
 
@@ -466,6 +469,9 @@ option for the third-party proxy and no way to name a tool location.
 | `read --allow-third-party jina web URL --via jina` | the address, to r.jina.ai, only for that call and only when you pass both flags |
 | `handle check` | one request per named site: the site gets the name in a URL, from your address, with an honest User-Agent that names the tool |
 | `cross-exam`, `gate --judge-*` | judges that run on your own host agent send nothing; a judge configured in the environment gets the evidence |
+| `modules`, `family`, `money`, `trend`, `career`, `ads`, `reviews`, `catfish`, `guru`, `deepfake` | nothing: they read the text and files you give them (OCR and exiftool, when installed, run locally on a screenshot) |
+| `youtube --url`, `check --module youtube` with an address | yt-dlp runs on your machine with `--skip-download`, no cookies, no login and no proxy, and the caption file is fetched through the guarded fetcher; the video's own site gets the requests |
+| `call-spbf` | nothing, until you configure SPBF (`SMBF_SPBF`); then one allowed command is run as a local program with a minimal environment, and the ad or review text is passed to it |
 
 No request carries a cookie, a login or a key. Environment proxy variables are ignored on purpose: a proxy would hide the destination from
 the address check. Details and the full list: [SECURITY.md](SECURITY.md).
@@ -501,6 +507,8 @@ switched on only by `SMBF_STEALTH=1` in the server's environment. Details: docs/
 | `smbf.py check [url]` | one link or pasted text in, a draft report out (`--offline`, `--caption`, `--domains`, `--posts`, `--account`, `--media-meta`, `--stealth`, `--media FILE`, `--clip`, `--frames`, `--ocr`, `--speech`) |
 | `smbf.py teardown <file or link>` / `--package DIR` / `rea <cmd>` | shot-by-shot video teardown (vendored rea-video, offline, opt-in, `--compare-with` for recycled footage); `check --teardown` does it inside a check |
 | `smbf.py rating <handle or url> --public` | INFLUENCER RATING 0-100 (its own scale, risk) of a public account from public numbers: `--input` / `--x-user` offline, `--online` for Bluesky, Mastodon, YouTube (your own key); interpretive parts need two judges of different model families; `check --rating` adds it to a report (docs/influencer-rating.md) |
+| `smbf.py modules` / `<module> [--text T \| --input FILE]` / `check --module NAMES \| --modules auto` | the optional modules (docs/modules.md): list them, run one on its own, or add them to a report; exit 0 OK, 2 no input, 3 skipped, blocked or failed |
+| `smbf.py family <report.json>` | the `bf.verdict/1` block of a report (level, parts, findings, signals, limits) for the other tools of the family |
 | `smbf.py media <file>` | exiftool metadata, C2PA manifest, optional frames, OCR and transcript of a local file |
 | `smbf.py claims` | claim candidates with a type guess and injection hints |
 | `smbf.py signals` | AI text, AI media, spam, bot, repost and coordination signals |
@@ -537,7 +545,7 @@ cases of the store, the research engine and the answer gate, plus 28 regression 
 `python -m pytest -q tests/research tests/reach` runs just those; `python -m unittest discover -s tests/research` runs the first group
 with unittest. The catch rate above comes from `python tests/research/catch_rate.py`.
 
-The whole suite is 1631 tests (`python -m pytest --collect-only -q` prints the number); a test pins this sentence to the collected count.
+The whole suite is 1818 tests (`python -m pytest --collect-only -q` prints the number); a test pins this sentence to the collected count.
 On the Windows development machine every one passes except the skips (tests that need an optional tool, another operating system or a
 symbolic-link right): 17 at the time of writing.
 
@@ -559,8 +567,9 @@ show the code does what the method says, not how often verdicts are right. The a
 
 ## Related
 
-Sibling projects: AI Influencer Bullshit Firewall (AIBF) and Fake News Bullshit Firewall (FNBF). Patterns taken
-from them are listed in NOTICE.md.
+Sibling projects: AI Influencer Bullshit Firewall (AIBF), Fake News Bullshit Firewall (FNBF), Guru Bullshit Firewall (GBF, the source of the guru module) and
+SPBF (ads and reviews in depth, called only when configured). Patterns taken from them are listed in NOTICE.md; the shared modules and their hashes are in
+[docs/shared-rules.md](docs/shared-rules.md).
 
 ## Contact
 

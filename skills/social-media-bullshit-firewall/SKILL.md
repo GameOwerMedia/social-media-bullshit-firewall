@@ -1,15 +1,15 @@
 ---
 name: social-media-bullshit-firewall
 description: >-
-  Read-only, Community-Notes-style check of a social media post or link. Splits a post into atomic claims, labels opinions as opinions
-  (never false), researches FACT claims from primary sources (deep-research engine; an answer gate marks sentences the sources do not support), reports AI text
-  and AI media signals as evidence (never a verdict), reads media metadata and C2PA, can take a video apart shot by
-  shot (offline, opt-in), detects bots, spam, reposts and coordinated posting, checks linked domains, checks one
-  account name on named public sites (opt-in) and can give an INFLUENCER RATING (0-100). Public data only: no
-  login, paywall or CAPTCHA bypass; --stealth is opt-in and always reported. Returns "BULLSHIT LEVEL: N / 999", a
-  meme scale, not a verdict. Use when the user says "smbf", "social media bullshit firewall", "is this post legit",
-  "fact check this post", "is this true", "is this a bot", "is this influencer legit", "influencer rating", or
-  pastes a post or a link to one.
+  Read-only, Community-Notes-style check of a social media post or link. Splits a post into atomic claims, labels opinions as
+  opinions (never false), researches FACT claims from primary sources (deep-research engine; an answer gate marks sentences the
+  sources do not support), reports AI text and AI media signals as evidence (never a verdict), reads media metadata and C2PA,
+  takes a video apart shot by shot (opt-in), detects bots, spam, reposts and coordinated posting, checks linked domains, one
+  account name on named public sites (opt-in), gives an INFLUENCER RATING (0-100), and runs optional modules (money claims,
+  gurus and courses, trend, job scams, ads, reviews, chats, YouTube). Public data only: no login, paywall or CAPTCHA bypass.
+  Returns "BULLSHIT LEVEL: N / 999", a meme scale, not a verdict. Use for "smbf", "is this post legit",
+  "fact check this post", "is this true", "is this a bot", "guru", "is this course legit",
+  "czy ten kurs to scam", or a pasted post or link.
 ---
 
 # Social Media Bullshit Firewall
@@ -168,6 +168,31 @@ only a weak corroboration.
 
 Read the signals: BOT_LIKE, SPAM, REPOST, COPYPASTA, CROSS_POST, coordination. They are leads. Say what they rest on.
 
+### 5b. Modules (optional)
+
+Ten optional modules look at one narrow thing each and return evidence with a confidence, never a verdict about a person and never advice
+(docs/modules.md): **money** (income and return claims, a results screenshot, a history of monthly results), **trend** (is a topic pushed),
+**career** (viral career posts, ghost and fake jobs, recruiter approaches), **ads** and **reviews** (two thin rules each), **catfish** (a bio and a
+chat the user pasted), **youtube** (title, transcript, sponsor reads, claim drafts), **guru** (courses and coaches, funnels, testimonials, a local
+block list), **deepfake** (a skeleton: SKIPPED, "not implemented") and **call_spbf** (asleep unless the user configured SPBF).
+
+1. `smbf.py modules` lists them with their inputs. On a check: `--module money,guru` (named) or `--modules auto` (chosen by what the text
+   contains; every module result says why it ran in `data.selected_because`; catfish and call_spbf are never chosen automatically).
+   Alone: `smbf.py guru --text "<sales page>"`, `smbf.py career --input job.json`, `smbf.py catfish --input chat.json`. Over MCP: `analyze_module`.
+2. Read each result: `status` (OK; SKIPPED with a reason; BLOCKED_BY_SITE; NO_INPUT; FAILED), the signals with their quotes and confidences,
+   the `leads` (things for the person to do by hand) and the `limits`. Report what a signal rests on and what the module did not check.
+   A signal that only matches a pattern is a lead: an honest post can match one, and a scam can match none.
+3. **Say it as evidence about the claim, never about the person.** Not "this guru is a scammer" but "this page claims 40% a month and shows no
+   losing month". Never advise to buy, sell, invest, enrol, apply, pay or refuse. Never sign up, buy, click, submit a form or message anyone
+   that a module looked at.
+4. **LinkedIn is BLOCKED_BY_SITE**: ask for the pasted text of the post, offer or message. Same for a private video. Never work round it.
+5. **catfish**: only a bio and a chat the user chose to paste. It redacts names, numbers and links in what it shows; do not search by name,
+   phone, e-mail or face (a reverse image search is a lead for the user to do). Never call someone a catfish.
+6. **youtube** claim drafts are unresearched FACT claims: research them like any other (step 3) before they count.
+7. **guru** can print a local block list (`--blocklist-format domains|ublock|txt`) for the user's own screen; nothing is reported or blocked.
+8. The level gets one more part, `modules` (up to 150 points); AI signals of a module join the AI parts and trend joins coordination
+   (docs/verdict-scale.md). `smbf.py family report.json` prints the family block for the other Bullshit Firewall tools.
+
 ### 6. Linked domains
 `smbf.py domains <url>` or `check --domains`: registrar and age (RDAP), DNS, hosting network and AS, redirects.
 
@@ -252,7 +277,7 @@ Then `smbf.py validate report.json`, then `smbf.py render report.json --lang pl`
 
 The report opens with **BULLSHIT LEVEL: N / 999** and the line "A meme scale built from named parts, not a
 verdict." Template: `BULLSHIT LEVEL: N / 999`. Then the claim table, each claim with sources, AI text
-signals and AI media signals (separate parts), the answer gate, the video teardown, the influencer rating (if asked), the cross-examination status when it ran, account signals, coordination, linked domains, handles, the level parts, red flags and limitations.
+signals and AI media signals (separate parts), the answer gate, the modules (when they ran), the video teardown, the influencer rating (if asked), the cross-examination status when it ran, account signals, coordination, linked domains, handles, the level parts, red flags and limitations.
 Lead with the claims that matter most; keep it short.
 
 ## When SMBF cannot finish

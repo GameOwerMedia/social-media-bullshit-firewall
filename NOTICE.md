@@ -2,8 +2,9 @@
 
 Social Media Bullshit Firewall (SMBF), Copyright 2026 OverJK, Apache License 2.0 (see LICENSE and the short NOTICE). Name and logo: see TRADEMARKS.md.
 
-SMBF imports no code from its sibling projects. Their public repositories were read, and patterns were re-written or
-adapted here. Each one is listed with its source path.
+SMBF imports no code from its sibling projects at run time (the tests check it). Their public repositories were read, and patterns were re-written or
+adapted here. Each one is listed with its source path. The one exception is the shared module source of the family (below): three
+modules written once for the whole Bullshit Firewall family and copied, under a repository prefix, into each tool.
 
 ## AI Influencer Bullshit Firewall (AIBF)
 
@@ -15,7 +16,7 @@ Source: https://github.com/GameOwerMedia/ai-influencer-bullshit-firewall (same a
 | One-link ingestion with fallbacks, BLOCKED_BY_SITE, pasted caption, `--stealth` opt-in | `scripts/aibf_trace.py`, README "Page-text backends" | `scripts/smbf_ingest.py` |
 | Stealth fetch with Scrapling's StealthyFetcher (headless, network idle), opt-in only | `skills/ai-influencer-bullshit-firewall/scripts/aibf_trace.py` (the StealthyFetcher path) | `scripts/smbf_stealth.py` (re-written; runs in a worker subprocess) |
 | Media path: public clip, frames, OCR, transcript as optional steps | `scripts/aibf_trace.py` (yt-dlp, ffmpeg, rapidocr, faster-whisper steps) | `scripts/smbf_media.py` (re-written; adds exiftool and c2patool) |
-| BULLSHIT LEVEL built from named parts with evidence (AIBF scale 0-9999; SMBF uses 0-999) | `aibf_trace.bullshit_level`, `render_markdown` | `scripts/smbf_score.py`, `scripts/smbf_render.py` |
+| BULLSHIT LEVEL built from named parts with evidence (the whole family uses the scale 0-999) | `aibf_trace.bullshit_level`, `render_markdown` | `scripts/smbf_score.py`, `scripts/smbf_render.py` |
 | Source independence and citation support (method; AIBF credits jordan-gibbs/hyperresearch, MIT) | `scripts/aibf_verify.py` | `scripts/smbf_verify.py` (smaller re-implementation) |
 | Cross-examination by two judges from different model families, provider settings from the environment, family gate, host judge pack, never averaged | `scripts/aibf_crossexam.py` | `scripts/smbf_crossexam.py` (re-written, one blind round, no rebuttal; adds the `aimlapi` provider and the explicit SINGLE_FAMILY and UNVERIFIED outcomes) |
 | Install paths per agent (skill folders, MCP snippets) and the installer options | README "Install for your agent" | `install.sh`, `install.ps1`, `docs/install.md` |
@@ -28,6 +29,20 @@ Source: https://github.com/GameOwerMedia/ai-influencer-bullshit-firewall (same a
 solves Cloudflare/Turnstile challenges. SMBF sets `solve_cloudflare=False`: solving a human check is a bypass, and
 SMBF never bypasses a login, paywall or CAPTCHA. SMBF also adds a route guard (public http(s) hosts only), keeps no
 cookies or profile, and states "stealth: on" and the backend in every report.
+
+## Shared modules of the family (guru, trend, deepfake)
+
+Source: the family's `shared/modules` folder (one home for all tools, copied with `copy_to_repo.py`; versions and sha256 in
+`docs/shared-rules.md`). The three modules, their rule packs and their tests are the same files in every tool of the family, the
+repository prefix aside.
+
+| Module | Origin | SMBF files |
+|---|---|---|
+| guru (courses, coaches, money claims, funnels, testimonials, local block list) | Guru Bullshit Firewall (GBF, same author), read only, commit 7f27e308; the money-claims pack, the funnel and testimonial rules and the block-list export format are kept byte for byte | `scripts/smbf_guru*.py`, `scripts/rules/money-claims.json`, `funnel.json`, `testimonials.json`, `tests/test_guru*.py` |
+| trend (is a topic pushed) | written for the family, rules `trend.json` | `scripts/smbf_trend.py`, `scripts/rules/trend.json` |
+| deepfake (skeleton) | written for the family; detects nothing and says so | `scripts/smbf_deepfake.py` |
+
+The modules money, career, ads, reviews, catfish, youtube and the dormant SPBF call are SMBF's own (`scripts/smbf_mod_*.py`, `rules/catfish.json`).
 
 ## Fake News Bullshit Firewall (FNBF)
 

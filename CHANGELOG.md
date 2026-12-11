@@ -1,9 +1,49 @@
 # Changelog
 
-## 0.3.0 (2026-12-10, not tagged)
+## 0.3.0 (2026-12-11, not tagged)
+
+This release is the work first written down as 0.2.0 (media path, stealth, video teardown, influencer rating, double check, install) and as
+0.3.0 (research engine, answer gate, account check, readers), now one release, plus the optional modules. Every entry of both is kept below.
 
 Added
 
+- Optional modules (`smbf_modules.py`: the registry `MODULES` and `run_module`), ten in all: **money** (income, return and "I turned $X
+  into $Y" claims, a results screenshot read with the optional OCR and exiftool, a history of monthly results), **trend** (is a topic
+  pushed: young accounts, synchronised posts, text clones, one link, name clusters, publication hours, labelled paid promotion),
+  **career** (viral career posts, ghost and fake job offers, recruiter approaches; LinkedIn is BLOCKED_BY_SITE and never fetched),
+  **ads** and **reviews** (thin on purpose: hidden sponsorship, fake urgency, template wording; the full engine is the sister tool SPBF),
+  **call_spbf** (the dormant link to SPBF), **catfish** (romance-scam shapes in a bio and a chat the user supplied, redacted by default,
+  no search by name, phone, e-mail or face), **youtube** (clickbait patterns, a title promise the transcript does not deliver, a
+  sponsor read with no disclosure, FACT claim drafts with timestamps), **guru** (courses and coaches: income claims, results
+  screenshots, recycled course content, testimonials, evergreen timers and fake scarcity, the business model, a local block list of
+  funnel domains) and **deepfake** (a skeleton: SKIPPED with "not implemented in 0.3.0", plus the provenance the media step already
+  read). Every module returns the family module format (status OK, SKIPPED, BLOCKED_BY_SITE, NO_INPUT or FAILED; signals with an id, a
+  kind and a confidence; manual leads; limits; data), reads only what it is given, never logs in and never sends anything. docs/modules.md.
+- Shared modules: guru (ported read only from the Guru Bullshit Firewall, commit 7f27e308), trend and the deepfake skeleton come from
+  the family's shared source and are copied with the prefix `smbf_`; their rule packs are in `scripts/rules/`. `docs/shared-rules.md`
+  lists the version and the sha256 of every pack and shared file, and `tests/test_shared_modules.py` fails when a copy no longer
+  matches. `pip install .` installs the rule packs under `share/smbf/rules`; the installers copy `scripts/rules/` and check that it arrived.
+- Command line: `smbf.py modules` (list), one subcommand per module (`money`, `trend`, `career`, `ads`, `reviews`, `call-spbf`, `catfish`,
+  `youtube`, `guru`, `deepfake`; exit 0 for OK, 2 for NO_INPUT, 3 for SKIPPED, BLOCKED_BY_SITE or FAILED), `check --module NAMES`,
+  `check --modules auto` (a deterministic choice by what the text contains, with the reason stored in each module result; catfish and
+  call_spbf are never added automatically) and `--module-input NAME=FILE`. `doctor` lists the optional tool of every module (a missing
+  tool is a note, never a failure). `smbf.py guru --blocklist-format domains|ublock|txt` prints a local block list for the user's own screen.
+- Report: the optional key `modules` (schema: `MODULE_NAMES`, `MODULE_KINDS`, validation of every module result), a section "Modules"
+  in English and Polish (only when modules exist), and the BULLSHIT LEVEL part `modules` of weight 150 (the strongest module signal
+  that no other part counts). AI signals of a module go through the AI text and AI media parts (cap 50 each), the trend module and the
+  coordination kinds go into coordination, catfish BOT_LIKE goes into account signals, a signal is counted once by its id. A report
+  without `modules` scores exactly as before, and the worked example (861 / 999) is unchanged.
+- Family block `bf.verdict/1` (`smbf_schema.family_block`, `smbf.py family <report.json>`, the key `family` of every `report.json` that
+  `check` writes): firewall `smbf`, version 0.3.0, level, parts, one finding per judged FACT claim, the signals (module signals as
+  `module:KIND`) and the limits; handles, e-mail addresses and IP addresses are scrubbed.
+- MCP: `analyze_module(module, input)`, offline, over text the agent passes in; a local file path is refused, nothing is fetched and the
+  dormant call_spbf is not exposed.
+- The dormant SPBF call: with nothing configured there is no subprocess and no network. When `SMBF_SPBF` (or `spbf` in
+  `$SMBF_HOME/integrations.json`) names SPBF, one allowed command runs without a shell, in a minimal environment, with a timeout and a
+  cap on the output, and only a whitelist (a level 0 to 999, a label from a fixed list, part keys and points) is taken from its answer.
+- BURST is now emitted by the pipeline: at least four near-identical posts from at least two accounts inside thirty minutes, next to
+  COORDINATED_TEXT, with a confidence of at most 0.8.
+- `examples/modules/`: one fictional input per module, run by the tests and by CI as a smoke check.
 - Deep-research engine (`smbf.py research ...`): a run is a folder under `$SMBF_HOME/research`. The host agent plans and searches
   with its own tool; the engine registers the result lists, fetches public pages through the one guarded fetcher, stores each
   with its hash and date, counts syndicated copies as one origin, withholds text that tries to instruct a model, checks every
@@ -26,9 +66,42 @@ Added
 - SKILL.md workflow for the research loop, the readers, the name check and the gate; README example in
   `docs/examples/research-demo` that a test runs as written; "What leaves the machine" per command in SECURITY.md.
 - CI runs the research set (145 unittest-style tests) and the reach set (pytest) as their own steps, then everything else.
+- Media path (`smbf.py media`, `check --media/--clip/--frames/--ocr/--speech`): exiftool, c2patool, yt-dlp, ffmpeg, rapidocr,
+  faster-whisper, all optional, all subprocesses.
+- Real, opt-in stealth fetch (`--stealth`, `SMBF_STEALTH=1`): headless Chromium with a realistic fingerprint, a Chrome-TLS
+  impersonating second tier, a route guard, no cookies, no CAPTCHA solving; reports say "stealth: on" and the backend.
+- BULLSHIT LEVEL: AI text and AI media are separate named parts, up to 50 points each, strong signals only (combined
+  confidence >= 0.60). Signals carry a `modality`.
+- WHOIS port-43 fallback when RDAP has no answer. MCP server supports mcp 2.x (`MCPServer`) and has an `analyze_media` tool.
+- Video teardown: rea-video (JuneYaooo, Apache-2.0, commit 70a0d5e) vendored in `vendor/rea-video` with its LICENSE, NOTICE and a
+  list of our changes; offline by default, no ChatCut, no installer, no remake or capsule commands; online options behind
+  `--teardown-allow-online` and the user's yes. `smbf.py teardown`, `rea`, `check --teardown`, MCP `teardown_video`, report
+  section "Video teardown (rea-video)", docs/video-teardown.md, requirements-teardown.txt.
+- Influencer rating (`smbf_rating.py`, schema `smbf.rating/1`): INFLUENCER RATING 0-100 (risk) of a public account, its own scale,
+  never part of the BULLSHIT LEVEL; no data is UNKNOWN, never zero; interpretive parts count only after two judges of different
+  model families (VERIFIED, else SINGLE_FAMILY, UNVERIFIED or SPLIT). Online only through official public APIs (Bluesky AppView,
+  Mastodon, YouTube Data API with the user's own key). `smbf.py rating`, `check --rating`, MCP `influencer_rating`,
+  docs/influencer-rating.md.
+- Double check for every agent: `smbf_crossexam` calls two judges from two different model families (anthropic, openai, google,
+  xai, aimlapi, local) or takes the host agent's own answer; SINGLE_FAMILY and UNVERIFIED are stated, never hidden. MCP tools
+  `judge_pack` and `cross_exam`.
+- Install in one command: `install.sh`, `install.ps1`, `uvx` from the git URL, Claude Code plugin and marketplace,
+  `gemini-extension.json`, `GEMINI.md`, `.claude/CLAUDE.md`, Cursor and Windsurf rules, Copilot instructions, MCP snippets
+  (docs/install.md), `smbf.py mcp --list`, a real stdio MCP smoke test. Optional tools are found through environment variables,
+  `SMBF_TOOLS_DIR` or PATH; no machine-specific default path remains.
+- License: Apache License 2.0 (LICENSE, a short NOTICE, TRADEMARKS.md). Public README with trailer and a media note.
+- `smbf.py doctor --require NAMES` exits 1 when a named tool is missing. Plugin icon, issue and pull-request templates,
+  Dependabot for GitHub Actions and pip, `.gitattributes` and a longer `.gitignore`.
 
 Changed
 
+- The scale text: the whole family uses 0 to 999, and the leftover mention of another scale in `docs/verdict-scale.md` and `NOTICE.md` is
+  corrected.
+- `docs/verdict-scale.md`, `docs/ethics-and-limits.md`, `docs/install.md`, README, AGENTS.md, GEMINI.md, the editor rules and SKILL.md describe
+  the modules (SKILL.md triggers now include "guru", "is this course legit" and "czy ten kurs to scam"; the description stays under
+  1,024 characters); `docs/ROADMAP.md` lists what is later.
+- `tests/test_mcp.py` and `tests/test_mcp_stdio.py`: the expected set of MCP tools now includes `analyze_module` (the only edit of an
+  existing test besides the one named in the report).
 - The answer gate says what it did not check. A sentence with no citation, number, date, name or tag keeps the label NON-FACTUAL, but its
   result now has `checked: false` and the flag "not checked: no citation, number, date, name or tag"; the header and the JSON summary count
   such sentences (`unchecked_untagged`), the text header prints "Not checked (no citation or tag): N." (with a hint to use
@@ -41,6 +114,27 @@ Changed
   go through `smbf_netfetch.py` on `smbf_net.py` (ports 80 and 443 only, no URL credentials, GET and HEAD, an overall deadline,
   every redirect hop checked). The core modules' own second guard was removed. Plain http clips, odd ports and environment
   proxies stay refused or ignored.
+
+Security (from the independent audit of 2026-12-10)
+
+- Report text is inert: everything that comes from a post, a page, OCR or a transcript is escaped before it reaches `report.md`
+  (no remote image, no raw HTML, no clickable or javascript: link, no terminal control characters). New `smbf_md.py`.
+- The page-text parser is linear: the two quadratic regular expressions are gone, input is capped at 2 MB for parsing with a
+  clear note, and a hostile 256 KB page is parsed in milliseconds instead of many seconds.
+- One network guard (`smbf_net.py`): a host is resolved once, every answer is checked, and the connection goes to a checked
+  address (DNS rebinding closed for the page fetch and the WHOIS socket). Carrier-grade NAT (100.64.0.0/10), IPv4-mapped,
+  IPv4-compatible and NAT64 IPv6 forms, 6to4, Teredo and other reserved ranges are refused. Environment proxies are ignored.
+- `--clip` runs yt-dlp through a local guard proxy (`smbf_clipguard.py`) that applies the same rule to every hop, redirects
+  included. Plain `http://` clips and unusual ports are refused (reported as `REFUSED`).
+- The stealth guard fails closed on any error, and a page that was not put offline after a failed guard setup is discarded.
+- A timeout now ends the whole process group on Linux and macOS (each tool starts in its own session), as it already did on
+  Windows. Child programs and the stealth worker get a whitelisted environment: no API keys, no proxies.
+- MCP `check_post` no longer takes a stealth argument; stealth over MCP needs `SMBF_STEALTH=1` in the server's environment.
+  AGENTS.md, README, SECURITY.md and the code agree.
+- RapidOCR no longer downloads a model unless `SMBF_OCR_ALLOW_DOWNLOAD=1`.
+- The installers validate `--dir` before replacing anything (they used to delete whatever it pointed at), accept `--ref`, and
+  no longer claim they never touch agent config.
+- SECURITY.md lists every environment variable the code reads and why.
 
 Fixed
 
@@ -217,68 +311,6 @@ Fixed
   (to another host, another scheme, a www. name, or another path) means the rules could not be checked (`ROBOTS_UNCHECKED`).
 - Readers: the page title is part of the text read for a bot check on an error page (a 404 or 410 whose title says "Just a moment..."
   is `PLATFORM_BLOCKED`), and a title that is never closed ends after 200 characters instead of swallowing the page.
-
-Tests
-
-- The User-Agent is asserted on the wire for the research engine's page and search fetches, the readers, the account check and
-  the post reader, using the real fetcher with only DNS and the connection replaced.
-
-Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md).
-
-## 0.2.0 (2026-12-10, not tagged)
-
-Added
-
-- Media path (`smbf.py media`, `check --media/--clip/--frames/--ocr/--speech`): exiftool, c2patool, yt-dlp, ffmpeg, rapidocr,
-  faster-whisper, all optional, all subprocesses.
-- Real, opt-in stealth fetch (`--stealth`, `SMBF_STEALTH=1`): headless Chromium with a realistic fingerprint, a Chrome-TLS
-  impersonating second tier, a route guard, no cookies, no CAPTCHA solving; reports say "stealth: on" and the backend.
-- BULLSHIT LEVEL: AI text and AI media are separate named parts, up to 50 points each, strong signals only (combined
-  confidence >= 0.60). Signals carry a `modality`.
-- WHOIS port-43 fallback when RDAP has no answer. MCP server supports mcp 2.x (`MCPServer`) and has an `analyze_media` tool.
-- Video teardown: rea-video (JuneYaooo, Apache-2.0, commit 70a0d5e) vendored in `vendor/rea-video` with its LICENSE, NOTICE and a
-  list of our changes; offline by default, no ChatCut, no installer, no remake or capsule commands; online options behind
-  `--teardown-allow-online` and the user's yes. `smbf.py teardown`, `rea`, `check --teardown`, MCP `teardown_video`, report
-  section "Video teardown (rea-video)", docs/video-teardown.md, requirements-teardown.txt.
-- Influencer rating (`smbf_rating.py`, schema `smbf.rating/1`): INFLUENCER RATING 0-100 (risk) of a public account, its own scale,
-  never part of the BULLSHIT LEVEL; no data is UNKNOWN, never zero; interpretive parts count only after two judges of different
-  model families (VERIFIED, else SINGLE_FAMILY, UNVERIFIED or SPLIT). Online only through official public APIs (Bluesky AppView,
-  Mastodon, YouTube Data API with the user's own key). `smbf.py rating`, `check --rating`, MCP `influencer_rating`,
-  docs/influencer-rating.md.
-- Double check for every agent: `smbf_crossexam` calls two judges from two different model families (anthropic, openai, google,
-  xai, aimlapi, local) or takes the host agent's own answer; SINGLE_FAMILY and UNVERIFIED are stated, never hidden. MCP tools
-  `judge_pack` and `cross_exam`.
-- Install in one command: `install.sh`, `install.ps1`, `uvx` from the git URL, Claude Code plugin and marketplace,
-  `gemini-extension.json`, `GEMINI.md`, `.claude/CLAUDE.md`, Cursor and Windsurf rules, Copilot instructions, MCP snippets
-  (docs/install.md), `smbf.py mcp --list`, a real stdio MCP smoke test. Optional tools are found through environment variables,
-  `SMBF_TOOLS_DIR` or PATH; no machine-specific default path remains.
-- License: Apache License 2.0 (LICENSE, a short NOTICE, TRADEMARKS.md). Public README with trailer and a media note.
-- `smbf.py doctor --require NAMES` exits 1 when a named tool is missing. Plugin icon, issue and pull-request templates,
-  Dependabot for GitHub Actions and pip, `.gitattributes` and a longer `.gitignore`.
-
-Security (from the independent audit of 2026-12-10)
-
-- Report text is inert: everything that comes from a post, a page, OCR or a transcript is escaped before it reaches `report.md`
-  (no remote image, no raw HTML, no clickable or javascript: link, no terminal control characters). New `smbf_md.py`.
-- The page-text parser is linear: the two quadratic regular expressions are gone, input is capped at 2 MB for parsing with a
-  clear note, and a hostile 256 KB page is parsed in milliseconds instead of many seconds.
-- One network guard (`smbf_net.py`): a host is resolved once, every answer is checked, and the connection goes to a checked
-  address (DNS rebinding closed for the page fetch and the WHOIS socket). Carrier-grade NAT (100.64.0.0/10), IPv4-mapped,
-  IPv4-compatible and NAT64 IPv6 forms, 6to4, Teredo and other reserved ranges are refused. Environment proxies are ignored.
-- `--clip` runs yt-dlp through a local guard proxy (`smbf_clipguard.py`) that applies the same rule to every hop, redirects
-  included. Plain `http://` clips and unusual ports are refused (reported as `REFUSED`).
-- The stealth guard fails closed on any error, and a page that was not put offline after a failed guard setup is discarded.
-- A timeout now ends the whole process group on Linux and macOS (each tool starts in its own session), as it already did on
-  Windows. Child programs and the stealth worker get a whitelisted environment: no API keys, no proxies.
-- MCP `check_post` no longer takes a stealth argument; stealth over MCP needs `SMBF_STEALTH=1` in the server's environment.
-  AGENTS.md, README, SECURITY.md and the code agree.
-- RapidOCR no longer downloads a model unless `SMBF_OCR_ALLOW_DOWNLOAD=1`.
-- The installers validate `--dir` before replacing anything (they used to delete whatever it pointed at), accept `--ref`, and
-  no longer claim they never touch agent config.
-- SECURITY.md lists every environment variable the code reads and why.
-
-Fixed
-
 - `doctor` no longer reports a tool as present with an empty path, and exits non-zero when a required tool is missing.
 - A refused handle-lookup option raises an error instead of an `assert` (which `python -O` removes).
 - The sample report is marked as a hand-written illustration; the rating shows an "uncalibrated heuristic" line.
@@ -288,6 +320,18 @@ Fixed
 - SKILL.md description under 1,024 characters; `claude plugin validate` passes without warnings.
 - CI fails when the product is broken (see the "Tests" section of the README for what it covers and what it does not), and tests
   that only searched documents were replaced by tests that run the code where there is behaviour.
+
+Tests
+
+- At least six tests per module (the two that need no model: money and career; the thin ads and reviews; catfish; youtube; the SPBF adapter
+  with a fake runner for OK, error, timeout and hostile output, and proof that nothing starts while it is not configured; the shared
+  guru, trend and deepfake tests), registry, schema, score, family block, BURST on a fictional series, a source test that no module
+  contains login, cookie, form, POST or connection code, a copy-hash test against `docs/shared-rules.md`, a packaging test, and
+  installer tests in a temporary home.
+- The User-Agent is asserted on the wire for the research engine's page and search fetches, the readers, the account check and
+  the post reader, using the real fetcher with only DNS and the connection replaced.
+
+Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md). The guru module is a read-only port of the Guru Bullshit Firewall (GBF, commit 7f27e308) of the same family: no outside code.
 
 ## 0.1.0 (2026-12-09, local)
 

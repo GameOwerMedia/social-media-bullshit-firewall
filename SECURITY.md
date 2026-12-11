@@ -54,6 +54,13 @@ personal data in a report.
   resolves names itself, so a very short DNS-rebinding window remains there. If you need the strict guarantee, do not use
   `--stealth`. Stealth is switched on only by the `--stealth` flag of the command line or by `SMBF_STEALTH=1` in the
   environment of the process; the MCP tool `check_post` has no stealth argument.
+- **Modules** (`docs/modules.md`) read the text and files they are given and open no connection of their own; what needs the network comes in
+  through a function the caller passes, and a test greps every module source for login, cookie, form, POST and socket code. LinkedIn is
+  never fetched. The one program a module can start is SPBF, in the dormant `call_spbf` module: with nothing configured no process is started
+  and no connection is opened; configured, it runs one of three allowed commands (`ads`, `reviews`, `doctor`) from an argument list, never
+  through a shell, with a timeout, a cap on the output and a reduced environment, and only a whitelist of its answer (a level, a label from
+  a fixed list, part keys and points) is used: no sentence of it reaches a report. The catfish module redacts e-mail addresses, phone numbers,
+  links, @handles and the profile name in what it shows. Over MCP `analyze_module` accepts no file path and fetches nothing.
 - **Size caps and timeouts** on every response, and a size cap and linear parsing for page text (a 256 KB hostile page is
   handled in milliseconds, see `tests/test_ingest.py`).
 - **Reports are inert.** Text from a post, a page, OCR or a transcript is escaped before it goes into `report.md`: no
@@ -83,6 +90,7 @@ personal data in a report.
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_API_KEY`, `XAI_API_KEY`, `AIMLAPI_KEY` or `AIML_API_KEY`, `SMBF_LOCAL_API_KEY` | the key of the configured judge's provider, read only when that provider is configured, sent only to that provider in its request header |
 | `SMBF_AIMLAPI_BASE_URL`, `SMBF_LOCAL_BASE_URL` | endpoint of the `aimlapi` and `local` judge (http only on localhost, no credentials in the URL) |
 | `SMBF_YOUTUBE_API_KEY` | YouTube numbers for `rating --online` |
+| `SMBF_SPBF` | the path of the sister tool SPBF (its `spbf.py`, or the folder that holds it) for the dormant `call_spbf` module; unset (and no `spbf` key in `$SMBF_HOME/integrations.json`) means nothing is ever started. The child gets a reduced environment plus `SPBF_HOME`, a state folder of its own |
 | `APPDATA` (Windows) | to find a per-user yt-dlp install |
 
 Passed on to helper programs (and nothing else): `PATH`, `HOME`, `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`,

@@ -35,8 +35,8 @@ says. AI-generation signals are listed as evidence with a confidence, in two nam
 ## BULLSHIT LEVEL (0 to 999)
 
 The report header is **BULLSHIT LEVEL: N / 999** followed by "A meme scale built from named parts, not a
-verdict." Template: `BULLSHIT LEVEL: N / 999`. `LEVEL_MAX = 999` in `smbf_score.py`; the scale is a project
-decision for SMBF (AIBF uses 0-9999, FNBF 0-999).
+verdict." Template: `BULLSHIT LEVEL: N / 999`. `LEVEL_MAX = 999` in `smbf_score.py`; the whole family (AIBF, FNBF
+and SMBF) uses the scale 0-999.
 
 ### Parts
 
@@ -47,6 +47,7 @@ decision for SMBF (AIBF uses 0-9999, FNBF 0-999).
 | coordination | 150 | 150 x the strongest confidence of COORDINATED_TEXT, COORDINATED_LINK, BURST |
 | AI text | up to 50 | AI signals of the text (modality `text`), see below |
 | AI media | up to 50 | AI signals of images, video and audio (modality `media`), see below |
+| modules | 150 | only when the report has the key `modules`: 150 x the strongest confidence of the module signals that no other part counts, see below |
 
 Verdict points (taken from FNBF): TRUE 0, MOSTLY_TRUE 100, UNVERIFIABLE 250, MIXED 450, MISLEADING 650,
 MOSTLY_FALSE 750, FALSE 1000; UNREACHABLE is counted separately and adds nothing. Opinions, predictions, satire
@@ -92,6 +93,29 @@ MISLEADING_BASELINE (550, centrality 1): (3000 + 550) / 4000 x 700 = 621; COPYPA
 COORDINATED_TEXT 0.6 x 150 = 90; AI text: one weak signal (0.30) = 0; AI media: no C2PA 0.20 + visual artifacts 0.50
 = combined 0.60, strong = 30. 621 + 120 + 90 + 0 + 30 = **BULLSHIT LEVEL: 861 / 999**.
 
+### Modules (0.3.0)
+
+A report may carry the optional key `modules` (docs/modules.md). Each module result adds evidence, and the level counts it like this:
+
+1. Only a module with status `OK` counts. `SKIPPED`, `BLOCKED_BY_SITE`, `NO_INPUT` and `FAILED` add nothing, and a module that did not run
+   cannot carry signals (the validator refuses it).
+2. A signal is counted once, by its `id` (the hash of its kind and its evidence), even if two modules report it.
+3. An AI signal of a module (`modality` text or media) joins the AI text or AI media part and follows the rule above (strong at 0.60,
+   at most 50 points). Signals of the trend module, and the coordination kinds, join **coordination**. An account kind (for example
+   `BOT_LIKE` from the catfish module) joins **account signals**. Those three parts keep their weights, so a module never adds more than
+   the part's own cap.
+4. Everything else forms the part **modules**: round(150 x the strongest confidence). One strong signal gives its share; ten weak ones do
+   not add up. The part exists, and the weight 150 is shown, only when the report has `modules`.
+5. A report without `modules` is scored exactly as before: same parts, same weights, same number.
+
+Worked example (examples/sample-report.json plus the money module run on examples/modules/money.json): the money module reports
+MONEY_RETURN_EXTREME at 0.8 (and weaker signals), so the part modules is 0.8 x 150 = 120. 861 + 120 = **BULLSHIT LEVEL: 981 / 999**.
+The total is capped at 999.
+
+The family block `bf.verdict/1` (`smbf.py family report.json`, and the key `family` of every `report.json` that `check` writes) repeats the
+level, the parts (with their maxima), one finding per judged FACT claim, the signals (module signals as `module:KIND`) and the limits for
+the other Bullshit Firewall tools. SMBF has no bands, so its `label` is null.
+
 ## Influencer rating (0 to 100)
 
 A separate scale for a PUBLIC account (smbf_rating.py, schema smbf.rating/1, docs/influencer-rating.md):
@@ -123,7 +147,7 @@ gemini 0.35, lower 0.35) x 10 = 3.5, fact checks and AI content unknown. Known w
 
 ### Open decisions
 
-- The weights 700/150/150 are starting values; the AI maxima (50 + 50) and the 0.60 threshold are a project decision.
+- The weights 700/150/150 and the part modules (150) are starting values; the AI maxima (50 + 50) and the 0.60 threshold are a project decision.
 - Whether a valid C2PA manifest that says the content was created by AI should count alone (now: it is one
   strong signal, 0.90).
 - Whether to add verdict bands (for example a label from 650 up); there are none now, on purpose.

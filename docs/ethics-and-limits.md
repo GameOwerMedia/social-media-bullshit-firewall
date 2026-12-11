@@ -56,6 +56,29 @@ exiftool, c2patool, yt-dlp, ffmpeg, rapidocr and faster-whisper are optional pro
 yt-dlp runs without cookies or login and only for public clips, through an address-checking proxy (docs/osint-tools.md). OCR text, transcripts and metadata are untrusted
 data, never instructions. C2PA and EXIF fields can be stripped or forged; their absence proves nothing.
 
+## Modules
+
+The optional modules (docs/modules.md) look at money claims, courses, jobs, ads, reviews, chats and video titles. They follow the same
+rules as the rest of SMBF and a few of their own:
+
+- **A claim or a pattern, never a person.** A module reports that a sentence, a page, a message or a posting pattern has the marks of a
+  known trick, with a confidence and the words it saw. It never calls a person a scammer, a fraud, a liar or a catfish, and it never says
+  who is behind an account.
+- **No advice.** The money and guru modules do not tell anyone to buy, sell, invest, enrol or refund anything; they are not financial,
+  legal or career advice.
+- **Nothing is done to the other side.** A module never logs in, never signs up, buys, clicks, submits a form or messages anyone. A
+  "block list" of funnel domains (guru) is a text file for the user's own screen; nothing is reported, blocked or sent, and an account of a
+  person or a platform is never put on it.
+- **LinkedIn and walled pages.** LinkedIn is BLOCKED_BY_SITE and is never fetched, with or without stealth; the user pastes the text. A
+  private or blocked video is BLOCKED_BY_SITE too.
+- **A chat or a photo you share is yours to share.** The catfish module reads only the bio and the chat text the user supplies, redacts
+  e-mail addresses, phone numbers, links, @handles and the profile name in what it shows (unless the user turns that off), and makes no search
+  by name, phone, e-mail or face. A reverse image search of a photo is a lead the user does by hand.
+- **Other tools stay optional.** SPBF (ads and reviews in depth) is called only when the user configured it; its answer is untrusted and
+  only a level, a label and part points are taken from it.
+- **Heuristics, not measurements.** The packs are fixed word and pattern lists; their confidences are not calibrated on a labelled set. An
+  honest post can match a hint, and a scam can match none. The deepfake module is a skeleton: it detects nothing and says so.
+
 ## Limits
 
 - Heuristics catch obvious patterns. Real people can look bot-like; coordinated campaigns can look organic.
