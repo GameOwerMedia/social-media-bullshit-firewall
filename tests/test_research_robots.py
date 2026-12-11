@@ -2,6 +2,7 @@
 off-host redirect = the page is not fetched and the result says it could not check, a file cut at the read limit is could-not-check,
 a guard refusal is final. The opt-out is a command-line option; the MCP server never sets it. Offline: a fake fetcher."""
 import json
+import urllib.parse
 
 import pytest
 
@@ -81,6 +82,47 @@ def test_a_robots_file_that_was_cut_at_the_read_limit_is_could_not_check(tmp_pat
     net = Net((200, "User-agent: *\nAllow: /\n"))
     eng, st = engine(tmp_path / "whole", net)
     assert "source" in eng.fetch(PAGE)
+
+
+class Following:
+    """A fetcher that follows redirects itself unless it is told not to (the default of the real one). routes: url -> (status,
+    location or None, body)."""
+
+    def __init__(self, routes):
+        self.routes, self.calls, self.kw = routes, [], []
+
+    def __call__(self, url, *, follow_redirects=True):
+        self.calls.append(url)
+        self.kw.append(follow_redirects)
+        for _ in range(4):
+            status, where, body = self.routes.get(url, (404, None, b""))
+            if follow_redirects and where and 300 <= status < 400:
+                url = urllib.parse.urljoin(url, where)
+                continue
+            headers = {"content-type": "text/html" if url == PAGE else "text/plain"}
+            return {"status": status, "headers": dict(headers, **({"location": where} if where else {})), "url": url, "body": body}
+        raise cr.FetchError("too many redirects", "TOO_MANY_REDIRECTS")
+
+
+@pytest.mark.parametrize("where", ["https://news.example.com/other-robots.txt", "https://www.news.example.com/robots.txt",
+                                   "http://news.example.com/robots.txt", "https://elsewhere.example/robots.txt", "/rules.txt"])
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+def test_a_redirect_of_robots_txt_is_never_followed_and_is_could_not_check(tmp_path, where, status):
+    allow = (200, None, b"User-agent: *\nAllow: /\n")
+    net = Following({ROBOTS: (status, where, b""), PAGE: (200, None, BODY), "https://news.example.com/other-robots.txt": allow,
+                     "https://www.news.example.com/robots.txt": allow, "http://news.example.com/robots.txt": allow,
+                     "https://elsewhere.example/robots.txt": allow, "https://news.example.com/rules.txt": allow})
+    eng, st = engine(tmp_path, net)
+    out = eng.fetch(PAGE)
+    assert out["robots"] == "ROBOTS_UNCHECKED" and net.calls == [ROBOTS] and net.kw == [False], (out, net.calls)
+    assert st.source_ids() == []
+
+
+def test_a_fetcher_that_followed_the_robots_txt_redirect_itself_gives_no_rules(tmp_path):
+    for final in ("http://news.example.com/robots.txt", "https://news.example.com/other.txt", "https://www.news.example.com/robots.txt"):
+        net = Net((200, "User-agent: *\nAllow: /\n", {"url": final}))                    # no keyword for it: it follows redirects on its own
+        eng, st = engine(tmp_path / str(abs(hash(final))), net)
+        assert eng.fetch(PAGE)["robots"] == "ROBOTS_UNCHECKED" and net.calls == [ROBOTS], final
 
 
 def test_a_guard_refusal_on_robots_is_final(tmp_path):

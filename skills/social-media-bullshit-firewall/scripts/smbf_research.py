@@ -1034,7 +1034,20 @@ class Engine:
         if not any(s["id"] == subq for s in self.store.plan()["subquestions"]):
             raise ResearchError(f"unknown sub-question {subq!r}: write the plan first")
 
-    # ---- robots.txt (the one policy of smbf_robots: 4xx = no rules, 5xx or unreachable = not fetched, a file cut at the read limit = not fetched)
+    # ---- robots.txt (the one policy of smbf_robots: 4xx = no rules, 5xx, unreachable or any redirect = not fetched, a file cut at the read limit = not fetched)
+    def _no_follow(self) -> dict:
+        """The argument that tells a fetcher not to follow redirects (the default one takes it), for a request whose redirect
+        must not be followed: robots.txt."""
+        try:
+            return {"follow_redirects": False} if "follow_redirects" in inspect.signature(self.http_get).parameters else {}
+        except (TypeError, ValueError):
+            return {}
+
+    @staticmethod
+    def _same_place(a: str, b: str) -> bool:
+        pa, pb = urllib.parse.urlsplit(a), urllib.parse.urlsplit(b)
+        return (pa.scheme.lower(), pa.netloc.lower(), pa.path or "/", pa.query) == (pb.scheme.lower(), pb.netloc.lower(), pb.path or "/", pb.query)
+
     def _robots_verdict(self, url: str) -> tuple[str, str]:
         """robots.txt is asked once per origin and its answer is kept; the verdict is made again for every URL, because
         one file allows one path and disallows another."""
@@ -1046,8 +1059,8 @@ class Engine:
             self._budget_check("fetch", spend="robots")
             status, text, cut = None, None, False
             try:
-                resp = _coerce_response(self._call(robots), robots)
-                if urllib.parse.urlsplit(resp.url or robots).netloc.lower() == host:     # an answer from another host is no answer
+                resp = _coerce_response(self._call(robots, **self._no_follow()), robots)
+                if self._same_place(resp.url or robots, robots):       # robots.txt is never followed: an answer from anywhere else is no answer
                     status = resp.status
                     cut = resp.truncated or len(resp.body) > smbf_robots.READ_LIMIT
                     text = decode_body(resp.body[:smbf_robots.READ_LIMIT], resp.headers.get("content-type", ""))

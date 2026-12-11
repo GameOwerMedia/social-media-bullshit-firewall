@@ -800,7 +800,7 @@ class Reach:
     # ---- generic web page ---------------------------------------------------------------------
     def _robots_allows(self, run: _Run, url: str) -> bool:
         """One robots.txt policy for every reader (smbf_robots, RFC 9309): a 4xx answer means no rules; a 5xx answer, an
-        unreachable file, an off-host redirect or a file cut at the read limit means the rules are unknown, so the page is NOT
+        unreachable file, a redirect (robots.txt is never followed, whatever it points to) or a file cut at the read limit means the rules are unknown, so the page is NOT
         fetched and the call says it could not check (never "the site disallows", never NOT_FOUND). A refusal by the address guard and a rate limit stay final. The file is asked once per origin
         (scheme and host: http and https are different origins) and judged again for every URL. ``ignore_robots`` (command line only) skips it."""
         if self.ignore_robots:
@@ -812,7 +812,8 @@ class Reach:
         origin = f"{parts.scheme}://{parts.netloc}".lower()
         answer = run.robots.get(origin)
         if answer is None:
-            resp = self._get(run, smbf_robots.robots_url(url), backend="robots", limit=smbf_robots.READ_LIMIT, accept_404=True)
+            robots = smbf_robots.robots_url(url)
+            resp = self._get(run, robots, backend="robots", limit=smbf_robots.READ_LIMIT, accept_404=True, no_follow=True)
             if resp is None:
                 if run.status in (REFUSED_BY_GUARD, RATE_LIMITED):
                     return False                   # a refusal is never read as "allowed"
@@ -823,6 +824,8 @@ class Reach:
                 if verdict == smbf_robots.ALLOWED:
                     run.status, run.error = OK, None   # the 4xx answer is the site's "no robots.txt": no rules
                     run.notes.append(msg)
+            elif self._place(resp.url) != self._place(robots):
+                answer = (None, None, False)          # a fetcher that followed a redirect itself: robots.txt is never followed
             else:
                 answer = (resp.status, resp.text(), resp.truncated)
             if not (resp is None and run.status == TIMEOUT):          # out of time is not an answer of the site: asked again if the origin comes up again

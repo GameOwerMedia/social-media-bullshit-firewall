@@ -3,6 +3,8 @@ requested, share one deadline between the robots.txt reads and the hops of one p
 guard of the fetcher would refuse. Offline: a fake fetcher that can be told not to follow redirects."""
 from __future__ import annotations
 
+import urllib.parse
+
 import pytest
 
 import smbf_reach as cr
@@ -53,6 +55,42 @@ def test_a_feed_that_redirects_to_a_disallowed_path_is_not_read():
                    "https://a.example/private/feed.xml": (200, {"content-type": "application/rss+xml"}, "<rss/>")})
     res = mk(net)[0].feed("https://a.example/feed")
     assert res["status"] == "DISALLOWED_BY_ROBOTS" and "https://a.example/private/feed.xml" not in net.calls
+
+
+class Following(Hopwise):
+    """A fetcher that follows redirects itself unless it is told not to (the default of the real one)."""
+
+    def __call__(self, url, method="GET", headers=None, *, follow_redirects=True, deadline=None):
+        res = super().__call__(url, method, headers, follow_redirects=follow_redirects, deadline=deadline)
+        for _ in range(3):
+            if follow_redirects and res.status in (301, 302, 307, 308) and res.headers.get("location"):
+                nxt = urllib.parse.urljoin(url, res.headers["location"])
+                self.calls.append(nxt)
+                status, hdrs, body = self.routes.get(nxt, (404, {}, ""))
+                res, url = Resp(status, body, hdrs, nxt), nxt
+        return res
+
+
+@pytest.mark.parametrize("where", ["https://a.example/robots.txt", "https://www.a.example/robots.txt", "http://www.a.example/robots.txt",
+                                   "https://b.example/robots.txt", "/rules.txt"])
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+def test_a_redirect_of_robots_txt_is_never_followed_and_is_could_not_check(where, status):
+    allow = (200, {}, "User-agent: *\nAllow: /\n")
+    net = Following({"http://a.example/robots.txt": (status, {"location": where}, ""), "http://a.example/p": (200, HTML, ARTICLE),
+                     "https://a.example/robots.txt": allow, "https://www.a.example/robots.txt": allow, "http://www.a.example/robots.txt": allow,
+                     "https://b.example/robots.txt": allow, "http://a.example/rules.txt": allow})
+    for read in ("web", "feed"):
+        net.calls.clear(), net.kw.clear()
+        res = getattr(mk(net)[0], read)("http://a.example/p")
+        assert res["status"] == "ROBOTS_UNCHECKED", (read, where, res["status"])
+        assert net.calls == ["http://a.example/robots.txt"] and net.kw[0]["follow_redirects"] is False, net.calls
+
+
+def test_a_fetcher_that_followed_the_robots_txt_redirect_itself_gives_no_rules():
+    net = (FakeNet().add("http://a.example/robots.txt", 200, "User-agent: *\nAllow: /\n", final_url="https://a.example/robots.txt")
+           .add("http://a.example/p", 200, ARTICLE, HTML))                                    # the same host, another scheme
+    res = mk(net)[0].web("http://a.example/p")
+    assert res["status"] == "ROBOTS_UNCHECKED" and net.urls() == ["http://a.example/robots.txt"]
 
 
 def test_a_hop_whose_robots_txt_cannot_be_read_is_not_requested():
