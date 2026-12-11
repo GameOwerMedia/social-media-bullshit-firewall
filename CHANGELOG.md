@@ -328,6 +328,11 @@ Fixed
 - Readers: a title is taken as closed only by an end tag a parser honours (`</title>`, not `</title` or `</titlefoo>`), and the text of a
   title that was never closed is read with the text of the page for every bot-check and sign-in check, though it is shown as the title.
 - Account check: a sign-in message under a key that the JSON answer repeats is found whichever of the repeated values holds it.
+- The research store refuses a folder in the place of a stored file with its own error ("not a regular file") on every system; on Linux and
+  macOS a folder opens for reading, and the file was opened and wrapped before it was looked at.
+- A file argument of the research commands that is named like a Windows device (`NUL`, `AUX`, `con.txt`, `COM1:`, a path in the device
+  namespace) is refused as "not a regular file" by its name, before the system is asked about it; some Windows versions answer such a stat
+  with "no such file".
 
 Tests
 
