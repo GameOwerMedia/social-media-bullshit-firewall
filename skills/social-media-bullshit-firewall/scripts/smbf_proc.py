@@ -132,6 +132,8 @@ def run_capped(argv, env, cwd, timeout, max_out, max_err=1_000_000, read_err=20_
                 break
     if too_large is None and os.path.getsize(out_path) > max_out:
         too_large = "stdout"
+    if too_large is None and os.path.getsize(err_path) > max_err:      # a child that wrote it all and exited inside one poll
+        too_large = "stderr"
     if too_large:
         raise OutputTooLarge(too_large)
     if timed_out:

@@ -1260,6 +1260,25 @@ def test_a_child_that_never_stops_writing_is_ended_when_its_output_passes_the_ca
         cr.smbf_proc.run_capped([sys.executable, "-I", "-c", noisy], env, str(tmp_path), 60, 100_000, max_err=200_000)
 
 
+def test_a_child_that_exits_at_once_with_too_much_on_stderr_is_not_a_success(tmp_path, monkeypatch):
+    class Quick:                                    # a child that has written everything and ended before the first look at the files
+        returncode, pid = 0, 1
+
+        def __init__(self, argv, stdout=None, stderr=None, **kw):
+            stdout.write(b"ok")
+            stderr.write(b"e" * 1_200_000)
+            stdout.flush(); stderr.flush()
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+    monkeypatch.setattr(cr.smbf_proc.subprocess, "Popen", Quick)
+    with pytest.raises(cr._OutputTooLarge):
+        cr.smbf_proc.run_capped(["x"], {}, str(tmp_path), 60, 100_000)
+
+
 def test_youtube_output_beyond_the_limit_is_a_broken_answer_not_a_cut_document(tmp_path):
     exe, _ = ytdlp_stub(tmp_path)
 
