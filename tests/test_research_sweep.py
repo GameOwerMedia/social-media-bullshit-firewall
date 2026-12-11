@@ -409,6 +409,23 @@ def test_a_symbolic_link_is_refused(tmp_path):
         cr._load_json_arg(str(link))
 
 
+def test_a_file_replaced_between_the_check_and_the_open_is_not_read(tmp_path, monkeypatch):
+    notes = tmp_path / "notes.txt"
+    notes.write_text("the file that was checked")
+    other = tmp_path / "other.txt"
+    other.write_text("a different file with different contents")
+    real_open = os.open
+
+    def swapped(path, flags, *a, **k):
+        os.replace(other, notes)                     # what a second process could do right after the check
+        return real_open(path, flags, *a, **k)
+    monkeypatch.setattr(cr.os, "open", swapped)
+    with pytest.raises(cr.ResearchError, match="replaced"):
+        cr._read_file(str(notes), 1000)
+    monkeypatch.undo()
+    assert cr._read_file(str(notes), 1000) == b"a different file with different contents"      # the same file read again is fine
+
+
 def test_a_file_is_read_only_as_far_as_the_cap(tmp_path):
     big = tmp_path / "big.txt"
     big.write_bytes(b"x" * 5000)

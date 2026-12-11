@@ -1456,8 +1456,11 @@ def _read_file(path: str, cap: int) -> bytes:
     except OSError as exc:
         raise cannot(exc.strerror or exc) from None
     with os.fdopen(fd, "rb") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+        opened = os.fstat(fh.fileno())
+        if not stat.S_ISREG(opened.st_mode):
             raise cannot("not a regular file (a folder, a device or a pipe)")
+        if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
+            raise cannot("the file was replaced while it was being opened")     # a link put in its place after the check
         try:
             return fh.read(cap + 1)
         except OSError as exc:
