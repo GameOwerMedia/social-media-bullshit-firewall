@@ -931,3 +931,67 @@ def test_a_redirect_to_a_login_php_page_is_a_login_wall_not_absence():
         assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", (final, r)
     other = site(rule, "fixtureowl", net_with(rule, 404, "Not found", final_url="https://huggingface.co/loginfo", name="fixtureowl"))
     assert other["state"] == h.NOT_FOUND
+
+
+# ------------------------------------------------------------------------------------------------ name comparison and sign-in messages
+
+def test_a_field_compared_with_the_name_cannot_also_answer_on_its_own_existence():
+    rule = copy.deepcopy(RULES["by_id"]["github"])
+    rule["presence"]["marker"] = {"type": "json_field", "path": "id", "exists": True, "equals_name": True}
+    assert h.validate_rule(rule) == []
+    other = site(rule, "alice", net_with(rule, 200, '{"id":"999"}', name="alice"))
+    assert other["state"] == h.UNKNOWN, other                    # the field exists, it is not the queried name
+    own = site(rule, "alice", net_with(rule, 200, '{"id":"Alice"}', name="alice"))
+    assert own["state"] == h.EXISTS
+
+
+def test_a_member_that_only_exists_does_not_count_as_the_name_comparison_of_its_group():
+    rule = copy.deepcopy(RULES["by_id"]["github"])
+    bad = {"all_of": [{"type": "json_field", "path": "id", "exists": True}, {"type": "json_field", "path": "x", "non_empty": True}]}
+    rule["presence"]["marker"] = bad
+    assert any("compare it with the queried name" in p for p in h.validate_rule(rule))
+    good = {"all_of": [{"type": "json_field", "path": "id", "exists": True}, {"type": "json_field", "path": "name", "equals_name": True}]}
+    rule["presence"]["marker"] = good
+    assert h.validate_rule(rule) == []
+    assert site(rule, "alice", net_with(rule, 200, '{"id":"999","name":"bob"}', name="alice"))["state"] == h.UNKNOWN
+
+
+@pytest.mark.parametrize("marker", [
+    {"type": "text", "contains": "<title>"},
+    {"type": "text", "contains": ["<title>", "<h1>"]},
+    {"type": "json_field", "path": "bio", "contains": "fan"},
+    {"any_of": [{"type": "text", "contains": "<title>{name}"}, {"type": "text", "contains": "<h1>"}]},
+    {"all_of": [{"type": "text", "contains": "<title>"}, {"type": "json_field", "path": "bio", "contains": "fan"}]},
+    {"type": "body_equals", "value": "ok"},
+])
+def test_a_marker_that_never_looks_for_the_name_is_refused_at_load(marker):
+    rule = copy.deepcopy(RULES["by_id"]["github"])
+    rule["presence"]["marker"] = marker
+    assert any("compare it with the queried name" in p for p in h.validate_rule(rule)), marker
+
+
+@pytest.mark.parametrize("marker", [
+    {"type": "text", "contains": "<title>{name} ("},
+    {"type": "json_field", "path": "bio", "contains": "{name}"},
+    {"all_of": [{"type": "text", "contains": "<title>"}, {"type": "text", "contains": "@{name}"}]},
+])
+def test_a_marker_that_looks_for_the_name_loads(marker):
+    rule = copy.deepcopy(RULES["by_id"]["github"])
+    rule["presence"]["marker"] = marker
+    assert h.validate_rule(rule) == [], marker
+
+
+@pytest.mark.parametrize("rid,status", [("github", 404), ("github", 200), ("codeberg", 404), ("mastodon-social", 404), ("gitlab", 200)])
+def test_a_sign_in_message_anywhere_in_a_json_answer_is_neither_exists_nor_not_found(rid, status):
+    rule = RULES["by_id"][rid]
+    for body in ('{"message":"You must be logged in to see this profile","login":"fixtureowl","handle":"fixtureowl","username":"fixtureowl"}',
+                 '{"login":"fixtureowl","extra":{"notes":[{"text":"Please sign in to continue"}]}}',
+                 '[{"username":"fixtureowl","hint":["x",{"y":"Log in to view"}]}]'):
+        r = site(rule, "fixtureowl", net_with(rule, status, body, name="fixtureowl"))
+        assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", (rid, status, body, r)
+
+
+def test_a_json_answer_without_a_sign_in_message_is_read_as_before():
+    rule = RULES["by_id"]["github"]
+    st, body = spec(rule, "exists")
+    assert site(rule, "fixtureowl", net_with(rule, st, body, name="fixtureowl"))["state"] == h.EXISTS

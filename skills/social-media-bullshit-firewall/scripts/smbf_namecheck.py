@@ -72,6 +72,10 @@ STRONG_BLOCK_TEXT = ("just a moment", "checking your browser", "attention requir
                      "/__challenge/", "px-captcha", "cf-chl-", "request blocked", "bot verification", "incapsula incident")
 WEAK_BLOCK_TEXT = ("captcha", "access denied", "blocked")    # only trusted on small pages
 WEAK_BLOCK_MAX_BODY = 20_000
+SIGN_IN_MESSAGE = ("sign in to", "log in to", "please log in", "please sign in", "must be logged in", "must be signed in",
+                   "need to be logged in", "need to be signed in", "login required", "log in required", "sign in required",
+                   "authentication required", "requires authentication", "not authenticated")
+JSON_NODE_LIMIT = 50_000           # strings of one JSON answer that are read for a sign-in message
 LOGIN_PATH = re.compile(r"/(?:wp-|user[-_]|my[-_])?(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
 
 _AUTOMATION_ENV = ("CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "TRAVIS")
@@ -245,16 +249,35 @@ def _check_signal(sig, label, problems, *, absence: bool):
             problems.append(f"{label}: 'when_status' may not contain a block or server-error status")
 
 
+def _compares_name(m) -> bool:
+    """True when a marker can only be hit by a page that carries the queried name: a field compared with it (``equals_name``, or
+    ``equals`` / ``contains`` holding the ``{name}`` slot) or a text that holds the slot. A group does when every alternative of
+    an any_of does, or when one member of an all_of does."""
+    if not isinstance(m, dict):
+        return False
+    if "any_of" in m:
+        return isinstance(m["any_of"], list) and bool(m["any_of"]) and all(_compares_name(s) for s in m["any_of"])
+    if "all_of" in m:
+        return isinstance(m["all_of"], list) and any(_compares_name(s) for s in m["all_of"])
+    t = m.get("type")
+    if t == "json_field":
+        return bool(m.get("equals_name")) or any(isinstance(m.get(k), str) and "{name}" in m[k] for k in ("equals", "contains"))
+    if t == "text":
+        c = m.get("contains")
+        c = [c] if isinstance(c, str) else c
+        return isinstance(c, list) and bool(c) and all(isinstance(x, str) and "{name}" in x for x in c)
+    return False
+
+
 def _check_marker(m, label, problems, named=False):
-    """``named`` is True for a member of an all_of group that also holds a field compared with the queried name."""
+    """``named`` is True inside an all_of group that also holds a member compared with the queried name."""
     for combo in ("any_of", "all_of"):
         if isinstance(m, dict) and combo in m:
             items = m[combo]
             if not (isinstance(items, list) and items):
                 problems.append(f"{label}: {combo} must be a non-empty list")
                 return
-            group_named = combo == "all_of" and any(isinstance(s, dict) and s.get("type") == "json_field" and s.get("equals_name")
-                                                    for s in items)
+            group_named = named or (combo == "all_of" and any(_compares_name(s) for s in items))
             for i, sub in enumerate(items):
                 _check_marker(sub, f"{label}.{combo}[{i}]", problems, named=group_named)
             return
@@ -262,9 +285,10 @@ def _check_marker(m, label, problems, named=False):
         problems.append(f"{label}: a positive marker must come from the page body, not from status or redirect")
         return
     _check_signal(m, label, problems, absence=False)
-    if isinstance(m, dict) and m.get("type") == "json_field" and not m.get("equals_name") and not named:
-        problems.append(f"{label}: a positive marker that reads a field must compare it with the queried name (equals_name), "
-                        "or sit in an all_of group with a field that does; a field that merely exists proves nothing about this name")
+    if isinstance(m, dict) and not named and not _compares_name(m):
+        problems.append(f"{label}: a positive marker must compare it with the queried name (equals_name, or the {{name}} slot in "
+                        "its text), or sit in an all_of group with a member that does; a field or text that merely exists proves "
+                        "nothing about this name")
 
 
 def validate_rule(rule) -> list[str]:
@@ -476,6 +500,10 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
     if t == "json_empty":
         return isinstance(j, list) and not j          # the documented answer is an empty list; null and {} are not it
     v = _jget(j, sig["path"])
+    if sig.get("equals_name"):                        # the name comparison is the whole test; no other predicate can answer first
+        if not isinstance(v, str):
+            return False
+        return v == ctx.name if sig.get("case_sensitive") else _norm(v) == _norm(ctx.name)
     if sig.get("exists"):
         return v is not _MISSING
     if v is _MISSING or v is None:
@@ -486,8 +514,6 @@ def _signal_hit(sig: dict, ctx: _Ctx) -> bool:
         return False
     if "contains" in sig:
         return _fill(sig["contains"], ctx.name).casefold() in v.casefold()
-    if sig.get("equals_name"):
-        return v == ctx.name if sig.get("case_sensitive") else _norm(v) == _norm(ctx.name)
     if "equals" in sig:
         want = _fill(sig["equals"], ctx.name)
         return v == want if sig.get("case_sensitive") else _norm(v) == _norm(want)
@@ -521,12 +547,12 @@ def describe_signal(sig: dict) -> str:
     if t == "redirect":
         return f"redirect to {sig['final_url_regex']}"
     if t == "json_field":
+        if sig.get("equals_name"):
+            return f"JSON field '{sig['path']}' equal to the name"
         if sig.get("exists"):
             return f"JSON field '{sig['path']}' present"
         if sig.get("non_empty"):
             return f"JSON field '{sig['path']}' non-empty"
-        if sig.get("equals_name"):
-            return f"JSON field '{sig['path']}' equal to the name"
         if "contains" in sig:
             return f"JSON field '{sig['path']}' containing {sig['contains']!r}"
         return f"JSON field '{sig['path']}' equal to {sig.get('equals')!r}"
@@ -544,6 +570,25 @@ def _allowed_hosts(rule: dict, name: str) -> set[str]:
     hosts = {_host(_fill(rule["profile_url"], name)), _host(_fill(rule["probe_url"], name))}
     hosts.update(h.lower() for h in rule.get("allowed_hosts", []))
     return {h for h in hosts if h}
+
+
+def _json_sign_in(node) -> str | None:
+    """The sign-in message in a JSON answer, wherever it sits (any key, any depth, lists included), or None. A message from the
+    site that asks the visitor to sign in is a refusal, never a record and never a missing account."""
+    stack, seen = [node], 0
+    while stack and seen < JSON_NODE_LIMIT:
+        cur = stack.pop()
+        seen += 1
+        if isinstance(cur, str):
+            low = " ".join(cur.casefold().split())
+            for m in SIGN_IN_MESSAGE:
+                if m in low:
+                    return m
+        elif isinstance(cur, dict):
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return None
 
 
 def _block_text(ctx: _Ctx, *, weak_any_size: bool = False) -> str | None:
@@ -586,6 +631,8 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
         return out(UNKNOWN, "OFF_SITE_REDIRECT", f"the request ended on {fh}, outside this site's own hosts")
     if LOGIN_PATH.search(fin_path + ("?" + fin.query if fin.query else "")) and not LOGIN_PATH.search(req_path):
         return out(BLOCKED, "LOGIN_REQUIRED", "redirected to a login page")
+    if ctx.json is not _MISSING and _json_sign_in(ctx.json):
+        return out(BLOCKED, "LOGIN_REQUIRED", "the answer carries a sign-in message; this is not evidence about the account")
     if status >= 500:
         if _block_text(ctx):
             return out(BLOCKED, "CHALLENGE_PAGE", f"HTTP {status} with a challenge page")

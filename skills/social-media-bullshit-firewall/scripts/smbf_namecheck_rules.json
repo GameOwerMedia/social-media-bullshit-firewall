@@ -175,10 +175,10 @@
       "absence": [
         {"type": "text", "contains": ["you can contact <a class=\"tgme_username_link\""], "when_status": [200]}
       ],
-      "presence": {"status": [200], "marker": {"type": "text", "contains": "class=\"tgme_page_title\""}},
+      "presence": {"status": [200], "marker": {"all_of": [{"type": "text", "contains": "class=\"tgme_page_title\""}, {"type": "text", "contains": "@{name}"}]}},
       "known_name": "telegram",
       "verified": "2026-12-10",
-      "notes": "The page answers 200 for every name; an existing public name shows a title block, a free name shows the 'you can contact' invitation instead. If both or neither are seen the result is UNKNOWN."
+      "notes": "The page answers 200 for every name; an existing public name shows a title block that names @{name}, a free name shows the 'you can contact' invitation instead. If both or neither are seen the result is UNKNOWN."
     },
     {
       "id": "gravatar",
