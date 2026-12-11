@@ -394,8 +394,32 @@ class _TextExtractor(HTMLParser):
         self._len += len(data)
 
 
+_TITLE_OPEN = re.compile(r"<title(?=[\s/>])[^>]*>", re.I)
+_TITLE_CLOSE = re.compile(r"</title", re.I)
+MAX_TITLE = 200               # an unclosed title ends after this many characters (or at the next tag) and does not swallow the page
+
+
+def _end_unclosed_title(html: str) -> str:
+    """The page with a closing tag put into a title that is never closed, so that the rest of the page stays text of the page
+    (a parser would otherwise read all of it as the title)."""
+    pos = 0
+    while True:
+        m = _TITLE_OPEN.search(html, pos)
+        if not m:
+            return html
+        c = _TITLE_CLOSE.search(html, m.end())
+        if c is None:
+            cut = m.end() + MAX_TITLE
+            lt = html.find("<", m.end(), cut)
+            if lt != -1:
+                cut = lt
+            return html[:cut] + "</title>" + html[cut:]
+        pos = c.end()
+
+
 def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
     """Readable text plus page metadata. Raises _Budget if the page takes too long to parse."""
+    html = _end_unclosed_title(html)
     ex = _TextExtractor()
     deadline = time.monotonic() + budget
     for i in range(0, len(html), 32768):
@@ -738,13 +762,13 @@ class Reach:
 
     @staticmethod
     def _visible_head(resp: _Resp) -> str:
-        """The text a visitor reads in the first part of an answer (scripts, styles and attribute values such as a script file
-        name left out, noscript text included), lower-case."""
+        """The text a visitor reads in the first part of an answer (the page title first; scripts, styles and attribute values
+        such as a script file name left out, noscript text included), lower-case."""
         try:
             page = html_to_text(resp.text()[:20_000], budget=2.0)
         except _Budget:
             return ""
-        return (page["text"] + " " + page["noscript"]).lower()
+        return (page["title"] + " " + page["text"] + " " + page["noscript"]).lower()
 
     @staticmethod
     def _note_rate_limit(run: _Run, resp: _Resp):

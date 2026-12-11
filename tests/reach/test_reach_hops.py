@@ -228,6 +228,26 @@ def test_the_page_title_is_the_first_title_and_an_svg_title_does_not_join_it():
     assert _web(late)["status"] == "PLATFORM_BLOCKED"
 
 
+def test_the_title_of_an_error_page_is_read_for_a_bot_check():
+    challenge = "<html><head><title>Just a moment...</title></head><body></body></html>"          # nothing else on the page
+    for status in (404, 410, 503):
+        assert _web(challenge, status)["status"] == "PLATFORM_BLOCKED", status
+    for title in ("Page not found", "Access Denied", "Captcha"):               # a weak word in the title is not a strong bot-check sentence
+        assert _web(f"<html><head><title>{title}</title></head><body></body></html>", 404)["status"] == "NOT_FOUND", title
+    assert _web("<html><head><title>Verify you are human</title></head><body><p>Not found</p></body></html>", 410)["status"] == "PLATFORM_BLOCKED"
+
+
+def test_an_unclosed_title_is_cut_and_does_not_swallow_the_page():
+    page = cr.html_to_text("<html><head><title>" + "x " * 300 + "<body><p>Verify you are human</p></body></html>")
+    assert len(page["title"]) <= cr.MAX_TITLE and "Verify you are human" in page["text"]
+    page = cr.html_to_text("<html><head><title>Example site<body><p>Hello there</p></body></html>")
+    assert page["title"] == "Example site" and page["text"] == "Hello there"
+    closed = cr.html_to_text("<html><head><title>" + "y" * 250 + "</title></head><body><p>Hello there</p></body></html>")
+    assert closed["title"] == "y" * 250 and closed["text"] == "Hello there"        # a title that is closed is read whole
+    assert _web("<html><head><title>Not found<body><p>Verify you are human</p></body></html>", 404)["status"] == "PLATFORM_BLOCKED"
+    assert _web(ARTICLE.replace("</title>", ""))["status"] == "OK"                 # an article whose title tag was never closed is still read
+
+
 def test_a_script_file_name_is_not_a_bot_check_and_a_404_stays_a_missing_page():
     unavailable = '<html><head><link rel="preload" href="/static/captcha.js" as="script"></head><body><p>Gateway unavailable</p></body></html>'
     assert _web(unavailable, 503)["status"] == "UPSTREAM_BROKEN"
