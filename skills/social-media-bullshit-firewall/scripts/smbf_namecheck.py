@@ -245,20 +245,26 @@ def _check_signal(sig, label, problems, *, absence: bool):
             problems.append(f"{label}: 'when_status' may not contain a block or server-error status")
 
 
-def _check_marker(m, label, problems):
+def _check_marker(m, label, problems, named=False):
+    """``named`` is True for a member of an all_of group that also holds a field compared with the queried name."""
     for combo in ("any_of", "all_of"):
         if isinstance(m, dict) and combo in m:
             items = m[combo]
             if not (isinstance(items, list) and items):
                 problems.append(f"{label}: {combo} must be a non-empty list")
                 return
+            group_named = combo == "all_of" and any(isinstance(s, dict) and s.get("type") == "json_field" and s.get("equals_name")
+                                                    for s in items)
             for i, sub in enumerate(items):
-                _check_marker(sub, f"{label}.{combo}[{i}]", problems)
+                _check_marker(sub, f"{label}.{combo}[{i}]", problems, named=group_named)
             return
     if isinstance(m, dict) and m.get("type") in ("status", "redirect"):
         problems.append(f"{label}: a positive marker must come from the page body, not from status or redirect")
         return
     _check_signal(m, label, problems, absence=False)
+    if isinstance(m, dict) and m.get("type") == "json_field" and not m.get("equals_name") and not named:
+        problems.append(f"{label}: a positive marker that reads a field must compare it with the queried name (equals_name), "
+                        "or sit in an all_of group with a field that does; a field that merely exists proves nothing about this name")
 
 
 def validate_rule(rule) -> list[str]:

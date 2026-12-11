@@ -92,6 +92,11 @@ def test_every_checkable_rule_has_fixtures():
     (lambda r: r.update(verified="yesterday"), "verified must be"),
     (lambda r: r.update(name_regex="("), "valid regex"),
     (lambda r: r["presence"].update(marker={"type": "status", "values": [200]}), "must come from the page body"),
+    (lambda r: r["presence"].update(marker={"type": "json_field", "path": "login", "exists": True}), "compare it with the queried name"),
+    (lambda r: r["presence"].update(marker={"type": "json_field", "path": "login", "non_empty": True}), "compare it with the queried name"),
+    (lambda r: r["presence"].update(marker={"any_of": [{"type": "json_field", "path": "id", "exists": True}]}), "compare it with the queried name"),
+    (lambda r: r["presence"].update(marker={"all_of": [{"type": "json_field", "path": "id", "exists": True},
+                                                       {"type": "json_field", "path": "x", "non_empty": True}]}), "compare it with the queried name"),
 ])
 def test_rule_validator_rejects(mut, fragment):
     rule = copy.deepcopy(RULES["by_id"]["github"])

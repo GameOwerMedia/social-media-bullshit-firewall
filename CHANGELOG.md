@@ -105,7 +105,9 @@ Fixed
   sentence, a bot check is a strong bot-check sentence at the start of the visible text or a page whose title is the check ("Just a
   moment...", "Access Denied - Example"), and a word in a script name or an article whose title merely contains "Access Denied" is
   not one. A redirect to a sign-in looking address with nothing like that on the page is read, with a note saying so. The account
-  check also treats `wp-login.php` and an encoded login path (`login%2Ephp`) as a login page.
+  check also treats `wp-login.php` and an encoded login path (`login%2Ephp`) as a login page. A rule file whose positive marker
+  only tests that a JSON field exists (without comparing it with the queried name) is refused when the rules are loaded, unless
+  the field sits in a group with one that is compared.
 - A fetch has one overall deadline: the connect gets no more than the time left, the socket timeout is cut to the time left before
   the answer and before every read, a server that sends one byte at a time is cut off at the deadline, and a name lookup that does
   not answer ends at the deadline. At most eight lookups wait at once; one more is refused as a timeout. The robots.txt reads and the
