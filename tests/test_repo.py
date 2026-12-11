@@ -214,9 +214,14 @@ def test_skill_workflow_tells_the_host_agent_the_new_steps():
 def test_no_document_promises_zero_hallucinations():
     """The gate reduces unsupported sentences and reports how many; no text of the project may promise more than that."""
     banned = re.compile(r"zero hallucination|hallucination[- ]free|verified true|100\s?% accura|\bguaranteed\b|no hallucinations", re.I)
+    # The money-claims detector and its rule pack hold scam phrases such as "guaranteed returns" as patterns to catch,
+    # not as promises of the project, so they are the only files left out.
+    detector = {"smbf_guru_money.py"}
     offenders = []
     for p in _files():
         if p.suffix in TEXT_EXT and "vendor" not in p.parts and "tests" not in p.parts and p.name != "CHANGELOG.md":
+            if p.name in detector or p.parent.name == "rules":
+                continue
             for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if banned.search(line):
                     offenders.append((p.relative_to(ROOT).as_posix(), n, line.strip()[:100]))
