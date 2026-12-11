@@ -325,3 +325,30 @@ def test_a_robots_txt_answer_from_another_address_is_not_kept_for_the_origin():
     assert reach.web("https://a.example/p")["status"] == "ROBOTS_UNCHECKED"
     assert reach.web("https://a.example/p")["status"] == "ROBOTS_UNCHECKED" and net.calls == [start, start]       # asked again, never cached
 
+
+def test_a_title_closed_without_its_greater_than_sign_does_not_swallow_the_page():
+    body = "<p>Revenue rose 12 percent in the quarter according to the filing, and the board met on a cold morning.</p></body></html>"
+    for closer in ("</title", "</title2>", "</titlefoo>", "</title <p>"):
+        page = cr.html_to_text(f"<html><title>Quarterly results{closer}{body}")
+        assert "Revenue rose 12 percent" in page["text"], closer
+        assert page["title"].startswith("Quarterly results"), closer
+        assert _web(f"<html><title>Quarterly results{closer}{body}")["status"] == "OK", closer
+    for closer in ("</title", "</titlefoo>"):
+        blocked = f"<html><title>Page{closer}<p>" + "Plain filler words. " * 40 + "Verify you are human</p></body></html>"
+        assert _web(blocked, 404)["status"] == "PLATFORM_BLOCKED", closer
+    closed = cr.html_to_text("<html><title>Quarterly results</title >" + body)
+    assert closed["title"] == "Quarterly results" and closed["doc_text"] == closed["text"]
+
+
+def test_the_text_of_a_title_that_was_cut_is_checked_like_the_text_of_a_closed_title():
+    filler = "<p>" + "The harbour council met on a cold morning. " * 20 + "</p>"
+    split = "a " * 95                                                    # 190 characters: the cut after 200 falls inside the phrase
+    bot = f"<html><title>{split}verify you are human{filler}</html>"
+    assert cr.html_to_text(bot)["title"] == ("a " * 95 + "verify you")[:200].strip()
+    page = cr.html_to_text(bot)
+    assert "verify you are human" in page["doc_text"] and "verify you are human" not in page["text"]
+    assert _web(bot)["status"] == "PLATFORM_BLOCKED"
+    login = f'<html><title>{split}please sign in to continue<input type="password">{filler}</html>'
+    assert _web(login)["status"] == "LOGIN_REQUIRED"
+    plain = f"<html><title>{split}and then some<input>{filler}</html>"
+    assert _web(plain)["status"] == "OK"
