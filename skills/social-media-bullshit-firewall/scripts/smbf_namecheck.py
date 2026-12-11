@@ -72,7 +72,7 @@ STRONG_BLOCK_TEXT = ("just a moment", "checking your browser", "attention requir
                      "/__challenge/", "px-captcha", "cf-chl-", "request blocked", "bot verification", "incapsula incident")
 WEAK_BLOCK_TEXT = ("captcha", "access denied", "blocked")    # only trusted on small pages
 WEAK_BLOCK_MAX_BODY = 20_000
-LOGIN_PATH = re.compile(r"/(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
+LOGIN_PATH = re.compile(r"/(?:wp-|user[-_]|my[-_])?(login|log-in|signin|sign-in|sign_in|accounts?/login|sso|auth|authenticate|session/new|i/flow/login)(?:\.\w{2,5})?(/|$|\?)", re.I)
 
 _AUTOMATION_ENV = ("CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "TRAVIS")
 _PURPOSE_REFUSED = re.compile(
@@ -572,11 +572,13 @@ def evaluate(rule: dict, name: str, resp: _Resp, request_url: str) -> dict:
     fh = _host(resp.url)
     req_path = urllib.parse.urlsplit(request_url).path
     fin = urllib.parse.urlsplit(resp.url)
+    fin_path = urllib.parse.unquote(fin.path)                    # "/login%2Ephp" is "/login.php"
+    req_path = urllib.parse.unquote(req_path)
     if fh and fh not in _allowed_hosts(rule, name):
-        if fh.startswith(("consent.", "accounts.", "login.")) or LOGIN_PATH.search(fin.path):
+        if fh.startswith(("consent.", "accounts.", "login.")) or LOGIN_PATH.search(fin_path):
             return out(BLOCKED, "CONSENT_OR_LOGIN_WALL", f"redirected to {fh}: a consent or login page")
         return out(UNKNOWN, "OFF_SITE_REDIRECT", f"the request ended on {fh}, outside this site's own hosts")
-    if LOGIN_PATH.search(fin.path + ("?" + fin.query if fin.query else "")) and not LOGIN_PATH.search(req_path):
+    if LOGIN_PATH.search(fin_path + ("?" + fin.query if fin.query else "")) and not LOGIN_PATH.search(req_path):
         return out(BLOCKED, "LOGIN_REQUIRED", "redirected to a login page")
     if status >= 500:
         if _block_text(ctx):

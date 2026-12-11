@@ -920,7 +920,8 @@ def test_wikipedia_record_of_another_user_is_not_exists():
 
 def test_a_redirect_to_a_login_php_page_is_a_login_wall_not_absence():
     rule = RULES["by_id"]["huggingface"]
-    for final in ("https://huggingface.co/login.php", "https://huggingface.co/login.html?next=/x", "https://huggingface.co/Sign-In.aspx"):
+    for final in ("https://huggingface.co/login.php", "https://huggingface.co/login.html?next=/x", "https://huggingface.co/Sign-In.aspx",
+                  "https://huggingface.co/wp-login.php", "https://huggingface.co/login%2Ephp"):
         r = site(rule, "fixtureowl", net_with(rule, 404, "Not found", final_url=final, name="fixtureowl"))
         assert r["state"] == h.BLOCKED and r["error_code"] == "LOGIN_REQUIRED", (final, r)
     other = site(rule, "fixtureowl", net_with(rule, 404, "Not found", final_url="https://huggingface.co/loginfo", name="fixtureowl"))
