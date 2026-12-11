@@ -80,7 +80,7 @@ Fixed
   fetched through the guarded fetcher instead of letting yt-dlp open its own connection; "429" counts as a rate limit only as
   "HTTP Error 429" or "too many requests", not as part of a video id.
 - robots.txt, one policy (RFC 9309, `smbf_robots.py`) for `read web`, `read feed` and `research fetch`: a 4xx answer is "no rules";
-  a 5xx answer, an unreachable file or an off-host redirect means the page is not fetched and the result is the new status
+  a 5xx answer, an unreachable file or a redirect of robots.txt itself means the page is not fetched and the result is the new status
   `ROBOTS_UNCHECKED` ("could not read robots.txt, assumed disallowed"), never "the site disallows" and never NOT_FOUND; a file
   longer than 512,000 bytes is cut and read as "could not check". `read --ignore-robots` and `research fetch
   --ignore-robots` skip the check for one call; they exist on the command line only, not over MCP. The post reader of `check`
@@ -202,6 +202,21 @@ Fixed
 - Answer gate: any Unicode digit or number character (also a roman numeral) makes a sentence factual, and a number written with such a
   character must stand in the cited span as a whole token written the same way (a superscript eight after 10 is not 108, a half sign is
   not 1/2); a short declarative sentence in quotes or brackets is still a claim under `--strict-untagged`.
+- Answer gate: a sentence and the span it cites are read in one view, both through the same normaliser with the invisible format
+  characters removed, so a number written the same way on both sides always matches (also with a zero-width character or a full-width
+  comma inside it), and an invisible character can no longer split a number or glue a lone subscript to the digits before it. The
+  injection scan reads a fully folded view of the text (a roman numeral reads as its letters there).
+- Answer gate: a sentence is a question only when its own last character, after the closing quotes and brackets of every kind are taken
+  off, is a question mark that does not stand inside a quotation the sentence reports; a sentence with a name, a number or a date is
+  never exempt as a question. Under `--strict-untagged` the same brackets (corner brackets included) are taken off a short sentence.
+- Account check: a sign-in message is looked for in the keys and in the values of the parsed JSON answer (so an escaped phrase counts),
+  with a limit on nodes and on depth; an answer the walk could not read to the end is no answer (`JSON_NOT_READ_IN_FULL`), never EXISTS
+  or NOT_FOUND. A field signal that names several tests holds only when all of them hold, the comparison with the name first, so a
+  field that merely exists can no longer answer for a name comparison.
+- robots.txt is asked for without following redirects, in the readers and in the research engine: a redirect of robots.txt of any kind
+  (to another host, another scheme, a www. name, or another path) means the rules could not be checked (`ROBOTS_UNCHECKED`).
+- Readers: the page title is part of the text read for a bot check on an error page (a 404 or 410 whose title says "Just a moment..."
+  is `PLATFORM_BLOCKED`), and a title that is never closed ends after 200 characters instead of swallowing the page.
 
 Tests
 
