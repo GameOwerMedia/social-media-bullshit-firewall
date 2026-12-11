@@ -34,6 +34,7 @@ import http.client
 import ipaddress
 import socket
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -50,6 +51,7 @@ DEFAULT_MAX_BYTES = 2_000_000
 DEFAULT_MAX_REDIRECTS = 5
 DEFAULT_DEADLINE = 60.0
 MAX_ADDRESSES_TRIED = 3          # of the checked addresses of one host, so many black-holed records cannot stretch one hop
+MAX_LOOKUPS = 8                  # name lookups that may be waiting for DNS at once; one more is refused with a TIMEOUT
 ALLOWED_PORTS = (80, 443)
 ALLOWED_METHODS = ("GET", "HEAD")
 DROPPED_HEADERS = ("cookie", "authorization", "proxy-authorization", "host", "content-length")
@@ -140,6 +142,41 @@ def _resolve(host: str, port: int) -> list[str]:
         raise FetchError(f"DNS failure for {host}: {type(exc).__name__}", "DNS") from None
 
 
+_LOOKUP_SLOTS = threading.BoundedSemaphore(MAX_LOOKUPS)
+
+
+def _lookup(resolve, host: str, port: int, left: float) -> list[str]:
+    """Ask DNS for ``host`` and give up after ``left`` seconds. A name lookup cannot be interrupted, so it runs in a thread of its
+    own; its slot is given back only when the lookup really ends, so at most MAX_LOOKUPS of them can be waiting at once and one
+    more is refused with a TIMEOUT instead of starting yet another thread."""
+    if left <= 0:
+        raise FetchError("overall deadline reached before the name lookup", "TIMEOUT")
+    if not _LOOKUP_SLOTS.acquire(blocking=False):
+        raise FetchError("too many name lookups are still waiting for an answer", "TIMEOUT")
+    box: list = []
+
+    def work():
+        try:
+            box.append((True, resolve(host, port)))
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller below
+            box.append((False, exc))
+        finally:
+            _LOOKUP_SLOTS.release()
+    try:
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+    except BaseException:
+        _LOOKUP_SLOTS.release()
+        raise
+    t.join(left)
+    if not box:
+        raise FetchError(f"the name lookup for {host} did not answer within the deadline", "TIMEOUT")
+    ok, value = box[0]
+    if ok:
+        return value
+    raise value
+
+
 def _open(scheme: str, host: str, ip: str, port: int, timeout: float):
     """One connection to an already-checked address (smbf_net checks it again at connect time). SNI and Host stay the host name."""
     if scheme == "https":
@@ -172,13 +209,49 @@ def _decode_body(raw: bytes, encoding: str, max_bytes: int) -> tuple[bytes, bool
     raise FetchError(f"unsupported content-encoding {enc!r}", "BAD_RESPONSE")
 
 
-def _read_body(resp, max_bytes: int, deadline_at: float, clock, host: str) -> bytes:
-    """Read at most max_bytes + 1 bytes in chunks, and give up when the overall deadline passes (a slow trickle)."""
+class _Watchdog:
+    """Shuts a connection down when the overall deadline passes, whatever the peer is doing: a server that sends one byte just
+    inside every read timeout would otherwise keep a call alive far beyond the deadline. ``fired`` tells the caller why the
+    connection broke."""
+
+    def __init__(self, sock, left: float):
+        self.fired = threading.Event()
+        self._sock = sock
+        self._timer = threading.Timer(max(left, 0.0), self._fire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _fire(self) -> None:
+        self.fired.set()
+        try:
+            self._sock.shutdown(socket.SHUT_RDWR)
+        except (OSError, ValueError):
+            pass
+
+    def cancel(self) -> None:
+        self._timer.cancel()
+
+
+def _shrink(sock, timeout: float, left: float) -> None:
+    """Before a blocking call: the socket may wait for the time that is left, never for more than ``timeout``."""
+    if left <= 0:
+        raise socket.timeout("overall deadline reached")
+    if sock is not None:
+        sock.settimeout(min(timeout, left))
+
+
+def _read_body(resp, max_bytes: int, deadline_at: float, clock, host: str, sock=None, timeout: float = DEFAULT_TIMEOUT) -> bytes:
+    """Read at most max_bytes + 1 bytes in chunks. Before every read the socket timeout is cut to the time that is left, and
+    one read takes what one receive returns, so a slow trickle ends at the overall deadline."""
+    read = getattr(resp, "read1", None) or resp.read
     chunks, total = [], 0
     while total <= max_bytes:
-        if clock() > deadline_at:
+        left = deadline_at - clock()
+        if left <= 0:
             raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT")
-        chunk = resp.read(min(CHUNK, max_bytes + 1 - total))
+        if sock is not None:
+            sock.settimeout(min(timeout, left))
+        chunk = read(min(CHUNK, max_bytes + 1 - total))
         if not chunk:
             break
         chunks.append(chunk)
@@ -190,19 +263,25 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                  max_redirects: int = DEFAULT_MAX_REDIRECTS, follow_redirects: bool = True,
                  deadline: float = DEFAULT_DEADLINE, clock=time.monotonic, resolver=None, opener=None):
     """Build an ``http_get`` function. ``resolver`` and ``opener`` exist for tests. With ``follow_redirects=False`` a 3xx
-    answer is returned as it is (the caller walks the chain and checks every hop itself)."""
+    answer is returned as it is (the caller walks the chain and checks every hop itself). The returned function also takes
+    ``follow_redirects`` and ``deadline`` (seconds) for one call: a caller that makes several requests for one page passes
+    the time that is left, so they all share one deadline. ``http_get.target_check(url)`` says why a URL must not be handed
+    to a third party (it resolves the name once, through the same lookup and the same address rules)."""
     resolve = resolver or _resolve
     open_conn = opener or _open
+    follow_redirects_default, deadline_default = follow_redirects, deadline
 
-    def http_get(url: str, method: str = "GET", headers: dict | None = None) -> Response:
+    def http_get(url: str, method: str = "GET", headers: dict | None = None, *, follow_redirects: bool | None = None,
+                 deadline: float | None = None) -> Response:
         method = (method or "GET").upper()
         if method not in ALLOWED_METHODS:
             raise Refused(f"method {method} is not allowed (GET and HEAD only)")
+        follow = follow_redirects_default if follow_redirects is None else follow_redirects
         hdrs = {k: str(v) for k, v in (headers or {}).items() if k.lower() not in DROPPED_HEADERS}
         hdrs = _with_user_agent(hdrs)
         hdrs.setdefault("Accept-Encoding", "gzip")
         hdrs.setdefault("Connection", "close")
-        deadline_at = clock() + deadline
+        deadline_at = clock() + (deadline_default if deadline is None else min(deadline, deadline_default))
         current, chain = url, []
         for _hop in range(max_redirects + 1):
             if clock() > deadline_at:
@@ -216,7 +295,7 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
             try:                                  # an IP literal is judged as written, without asking DNS
                 addrs = [str(ipaddress.ip_address(host))]
             except ValueError:
-                addrs = resolve(host, port)
+                addrs = _lookup(resolve, host, port, deadline_at - clock())
             if not addrs:
                 raise FetchError(f"no address for {host}", "DNS")
             for a in addrs:                       # every resolved address must be public
@@ -226,13 +305,18 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
             path = urllib.parse.quote(p.path or "/", safe="/%:@!$&'()*+,;=-._~")     # a non-ASCII path (a Polish article title) must not crash the request line
             if p.query:
                 path += "?" + urllib.parse.quote(p.query, safe="%:@!$&'()*+,;=-._~/?")
-            conn, last_err = None, None
+            conn, last_err, sock, dog = None, None, None, None
             for a in addrs[:MAX_ADDRESSES_TRIED]:
-                if clock() > deadline_at:
+                left = deadline_at - clock()
+                if left <= 0:
                     raise FetchError(f"overall deadline reached while connecting to {host}", "TIMEOUT")
                 try:
-                    conn = open_conn(p.scheme, host, a, port, min(timeout, max(1.0, deadline_at - clock())))
+                    conn = open_conn(p.scheme, host, a, port, min(timeout, left))     # never more than the time that is left
                     conn.request(method, path, headers=hdrs)
+                    sock = getattr(conn, "sock", None)
+                    if sock is not None:
+                        dog = _Watchdog(sock, deadline_at - clock())
+                    _shrink(sock, timeout, deadline_at - clock())
                     resp = conn.getresponse()
                     break
                 except PermissionError as exc:    # the connect-time check of smbf_net refused the address
@@ -243,6 +327,11 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                     last_err = FetchError(f"TLS failure for {host}: {str(exc)[:80]}", "TLS")
                 except (OSError, http.client.HTTPException) as exc:
                     last_err = FetchError(f"{type(exc).__name__} contacting {host}: {str(exc)[:80]}", "CONNECT")
+                if dog is not None:
+                    dog.cancel()
+                    if dog.fired.is_set():
+                        last_err = FetchError(f"overall deadline reached while contacting {host}", "TIMEOUT")
+                    dog = None
                 if conn is not None:
                     try:
                         conn.close()
@@ -257,21 +346,25 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                 for k, v in resp.getheaders():
                     k = k.lower()
                     rh[k] = f"{rh[k]}, {v}" if k in rh else v
-                if follow_redirects and status in (301, 302, 303, 307, 308) and rh.get("location"):
+                if follow and status in (301, 302, 303, 307, 308) and rh.get("location"):
                     nxt = urllib.parse.urljoin(current, rh["location"])
                     if p.scheme == "https" and urllib.parse.urlsplit(nxt).scheme.lower() == "http":
                         raise Refused("refusing https-to-http redirect downgrade")
                     chain.append(current)
                     current = nxt
                     continue
-                raw = b"" if method == "HEAD" else _read_body(resp, max_bytes, deadline_at, clock, host)
+                raw = b"" if method == "HEAD" else _read_body(resp, max_bytes, deadline_at, clock, host, sock, timeout)
             except FetchError:
                 raise                      # a refusal or a failure raised in here (the downgrade refusal, the deadline) keeps its type and message
-            except socket.timeout:
-                raise FetchError(f"timeout reading {host}", "TIMEOUT") from None
-            except (OSError, http.client.HTTPException) as exc:
+            except (socket.timeout, OSError, http.client.HTTPException) as exc:
+                if dog is not None and dog.fired.is_set():
+                    raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT") from None
+                if isinstance(exc, socket.timeout):
+                    raise FetchError(f"timeout reading {host}", "TIMEOUT") from None
                 raise FetchError(f"{type(exc).__name__} reading {host}: {str(exc)[:80]}", "CONNECT") from None
             finally:
+                if dog is not None:
+                    dog.cancel()
                 try:
                     conn.close()
                 except Exception:
@@ -280,6 +373,32 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
             return Response(status, rh, body, current, cut or len(raw) > max_bytes, chain)
         raise FetchError("too many redirects", "TOO_MANY_REDIRECTS")
 
+    def target_check(url: str) -> str | None:
+        """Why ``url`` must not be handed to a third party (an archive service, a reader proxy), or None. The URL rules and the
+        address rules of the fetcher itself; a name is resolved once and every address it has must be public. A name that
+        does not resolve at all is nothing to refuse (a site that is gone is what an archive is for); a lookup that does not
+        answer in time cannot be judged and is refused."""
+        why = url_problem(url)
+        if why:
+            return why
+        p = urllib.parse.urlsplit(url)
+        host = p.hostname.encode("idna").decode("ascii") if not p.hostname.isascii() else p.hostname
+        try:
+            addrs = [str(ipaddress.ip_address(host))]
+        except ValueError:
+            try:
+                addrs = _lookup(resolve, host, p.port or (443 if p.scheme == "https" else 80), deadline_default)
+            except FetchError as exc:
+                return None if exc.code == "DNS" else f"{host}: {exc}"
+            except (OSError, UnicodeError):
+                return None
+        for a in addrs:
+            bad = address_problem(a)
+            if bad:
+                return f"{host}: {bad}"
+        return None
+
+    http_get.target_check = target_check
     return http_get
 
 
