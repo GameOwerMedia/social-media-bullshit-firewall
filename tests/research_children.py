@@ -27,6 +27,14 @@ elif mode == "fetches":
     eng = cr.Engine(cs.RunStore.open(root))
     for i in range(25):
         eng._budget_check("fetch", spend="fetches")
+elif mode.startswith("run:"):
+    eng = cr.Engine(cs.RunStore.open(root))
+    try:
+        print("duplicate" if eng.run_query(mode[4:], results=[])["duplicate"] else "ok")
+    except cr.BudgetExceeded:
+        print("budget")
+    except cr.ResearchError:
+        print("busy")
 elif mode == "queries":
     st = cs.RunStore.open(root)
     for i in range(25):

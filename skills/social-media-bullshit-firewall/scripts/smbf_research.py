@@ -171,6 +171,7 @@ class HttpResponse:
 
 
 MAX_REDIRECTS = 5
+INFLIGHT_SECONDS = 180      # a query that has been "being run" for longer than this was abandoned (its process died)
 
 
 def guarded_get(url: str, timeout: float = 20, max_bytes: int = MAX_RAW_BYTES, max_redirects: int = MAX_REDIRECTS,
@@ -880,8 +881,8 @@ class Engine:
 
     # ---- budgets and stop
     def _budget_check(self, kind: str, spend: str | None = None) -> dict:
-        """Refuse when the run has stopped or a budget is spent. With ``spend`` ("fetches" or "robots") the request is counted in
-        the same locked step, so two processes cannot both take the last one. Requests for robots.txt are counted on a counter
+        """Refuse when the run has stopped or a budget is spent. With ``spend`` ("fetches", "robots" or, for a query, "queries")
+        the request is counted in the same locked step, so two processes cannot both take the last one. Requests for robots.txt are counted on a counter
         of their own whose ceiling is the fetch budget, so a long list of addresses cannot make unlimited requests."""
         refused: list[str] = []
 
@@ -971,28 +972,41 @@ class Engine:
         norm = normalize_query(text)
         if not norm:
             raise ResearchError("the query has no searchable words")
-        known = next((q for q in self.store.queries() if q["norm"] == norm), None)
-        if known:
-            try:
-                return {"query": known["id"], "duplicate": True, "results": self.store.get_results(known["id"])}
-            except StoreError:
-                pass                      # a record whose results file is not there (a crash between the two writes): it is written again below
-        m = self._budget_check("query")
-        if results is not None:
-            found = normalise_results(results)
-        else:
-            if self.search is None:
+        # One locked step: the duplicate check, the budget check, the query slot and the mark that this text is being run. Two
+        # processes cannot both take the last slot, and the same text asked twice at once is run (and counted) once.
+        with self.store.locked():
+            known = next((q for q in self.store.queries() if q["norm"] == norm), None)
+            if known:
+                try:
+                    return {"query": known["id"], "duplicate": True, "results": self.store.get_results(known["id"])}
+                except StoreError:
+                    pass                  # a record whose results file is not there (a crash between the two writes): written again below
+            if results is None and self.search is None:
                 raise ResearchError("no search callable: supply results or set the search instance")
-            try:
-                found = normalise_results(self.search(text.strip()))
-            except (FetchError, OSError) as exc:
-                raise ResearchError(f"search failed: {exc}") from None
-        if known:
-            q = known
-            self.store.save_results(q["id"], found)
-        else:
-            q = self.store.add_query(text.strip(), norm, subq, m["counters"]["rounds"], results=found)
-        self.store.update_meta(lambda meta: meta["counters"].__setitem__("queries", meta["counters"]["queries"] + 1))
+            started = self.store.meta().get("inflight", {}).get(norm)
+            if started is not None and self.clock() - started < INFLIGHT_SECONDS:
+                raise ResearchError("the same query is being run right now: ask again when it has finished")
+            m = self._budget_check("query", spend=None if known else "queries")     # a record that exists was counted when it was made
+
+            def mark(meta: dict) -> None:
+                meta["inflight"] = {k: t for k, t in meta.get("inflight", {}).items() if self.clock() - t < INFLIGHT_SECONDS}
+                meta["inflight"][norm] = self.clock()
+            self.store.update_meta(mark)
+        try:
+            if results is not None:
+                found = normalise_results(results)
+            else:
+                try:
+                    found = normalise_results(self.search(text.strip()))
+                except (FetchError, OSError) as exc:
+                    raise ResearchError(f"search failed: {exc}") from None
+            if known:
+                q = known
+                self.store.save_results(q["id"], found)
+            else:
+                q = self.store.add_query(text.strip(), norm, subq, m["counters"]["rounds"], results=found)
+        finally:
+            self.store.update_meta(lambda meta: meta.get("inflight", {}).pop(norm, None))
         return {"query": q["id"], "duplicate": False, "results": found}
 
     def _known_subq(self, subq: str) -> None:

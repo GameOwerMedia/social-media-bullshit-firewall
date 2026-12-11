@@ -188,6 +188,63 @@ def test_a_stop_is_not_cleared_by_a_writer_that_started_before_it(tmp_path):
     assert before["stop_reason"] is None and st.meta()["stop_reason"] == "budget-fetches" and st.meta()["counters"]["fetches"] == 7
 
 
+def test_two_processes_with_different_queries_cannot_both_take_the_last_query_slot(tmp_path):
+    root = tmp_path / "run"
+    cs.RunStore.create(root, "A question?", budgets={"queries": 1})
+    outs = run_children(tmp_path, [("run:harbour ferry timetable", root), ("run:winter pier safety", root)])
+    st = cs.RunStore.open(root)
+    assert sorted(outs) == ["budget", "ok"]
+    assert len(st.queries()) == 1 and st.meta()["counters"]["queries"] == 1 and st.meta()["stop_reason"] == "budget-queries"
+
+
+def test_two_processes_with_the_same_query_record_it_once(tmp_path):
+    root = tmp_path / "run"
+    cs.RunStore.create(root, "A question?")
+    outs = run_children(tmp_path, [("run:harbour ferry timetable", root)] * 4)
+    st = cs.RunStore.open(root)
+    assert outs.count("ok") == 1 and set(outs) <= {"ok", "duplicate", "busy"}
+    assert len(st.queries()) == 1 and st.meta()["counters"]["queries"] == 1
+
+
+def test_a_query_is_counted_before_the_search_runs_and_not_again_after_it(tmp_path):
+    eng, st = engine(tmp_path, Site(), budgets={"queries": 1})
+    other = cr.Engine(st)
+    seen = {}
+
+    def search(q):
+        seen["counted"] = st.meta()["counters"]["queries"]
+        with pytest.raises(cr.ResearchError, match="being run right now"):
+            other.run_query("Harbour  FERRY timetable", results=[])           # the same text, asked while it runs
+        with pytest.raises(cr.BudgetExceeded):
+            other.run_query("a different text", results=[])                   # the slot is already taken
+        return [{"url": "https://a.example/1", "title": "t", "snippet": "s"}]
+    eng.search = search
+    out = eng.run_query("harbour ferry timetable")
+    assert seen["counted"] == 1 and out["duplicate"] is False
+    assert st.meta()["counters"]["queries"] == 1 and len(st.queries()) == 1 and not st.meta().get("inflight")
+    assert eng.run_query("harbour ferry timetable")["duplicate"] is True
+
+
+def test_a_failed_search_leaves_the_text_free_to_ask_again(tmp_path):
+    eng, st = engine(tmp_path, Site())
+
+    def broken(q):
+        raise cr.FetchError("connection refused")
+    eng.search = broken
+    with pytest.raises(cr.ResearchError, match="search failed"):
+        eng.run_query("harbour ferry timetable")
+    assert not st.meta().get("inflight") and st.queries() == []
+    eng.search = lambda q: []
+    assert eng.run_query("harbour ferry timetable")["duplicate"] is False and len(st.queries()) == 1
+
+
+def test_a_query_marked_as_running_by_a_process_that_died_is_taken_over(tmp_path):
+    eng, st = engine(tmp_path, Site())
+    st.update_meta(lambda m: m.__setitem__("inflight", {cr.normalize_query("harbour ferry timetable"): 0}))
+    eng.clock = lambda: cr.INFLIGHT_SECONDS + 1
+    assert eng.run_query("harbour ferry timetable", results=[])["duplicate"] is False
+
+
 # ---- queries: results first, record second
 
 def test_the_results_file_is_written_before_the_query_is_recorded(tmp_path, monkeypatch):

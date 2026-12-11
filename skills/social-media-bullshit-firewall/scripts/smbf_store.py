@@ -263,8 +263,10 @@ def _acquire_file_lock(fh) -> None:
         import msvcrt
         fh.seek(0, os.SEEK_END)
         if fh.tell() == 0:
-            fh.write(b"0")
-            fh.flush()
+            try:
+                os.write(fh.fileno(), b"0")           # the file is opened for append; the byte is what the lock covers
+            except OSError:
+                pass                                  # another process wrote it and already holds the lock on it
         deadline = time.monotonic() + 30.0
         while True:
             fh.seek(0)
@@ -330,6 +332,10 @@ class RunStore:
                         fh.close()
         finally:
             rlock.release()
+
+    def locked(self):
+        """The run lock, for a caller whose reads and writes must happen as one step (the same lock the store's own writes take)."""
+        return self._lock()
 
     # ---- creation and opening
     @classmethod
