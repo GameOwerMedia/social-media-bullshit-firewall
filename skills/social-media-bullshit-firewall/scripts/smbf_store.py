@@ -250,11 +250,18 @@ def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
 
 def _read_regular(p: Path, cap: int) -> bytes:
     """At most cap + 1 bytes of a regular file. The kind of file is checked on the opened handle, so a pipe or a device that
-    was put in the place of a file of the run cannot block the read or feed it; it is refused."""
+    was put in the place of a file of the run cannot block the read or feed it; it is refused. The look comes before the descriptor
+    is wrapped in a file object: a folder opens read-only on POSIX systems (Windows refuses the open), and wrapping it first would
+    raise the system's own IsADirectoryError instead of this refusal."""
     fd = os.open(p, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
-    with os.fdopen(fd, "rb") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise StoreError(f"{p.name} is not a regular file")
+        fh = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with fh:
         return fh.read(cap + 1)
 
 

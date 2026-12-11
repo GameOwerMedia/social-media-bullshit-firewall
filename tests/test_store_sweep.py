@@ -126,6 +126,14 @@ def test_a_file_of_the_run_that_is_not_a_regular_file_is_refused_after_it_is_ope
         st.read_json("run.json")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows refuses to open a folder, so the open itself is the refusal there")
+def test_a_folder_that_opens_in_the_place_of_a_run_file_is_refused_by_the_store_and_not_by_the_system(tmp_path):
+    st = cs.RunStore.create(tmp_path / "run", "A question?")
+    (tmp_path / "run" / "folder.json").mkdir()
+    with pytest.raises(cs.StoreError, match="not a regular file"):
+        st.read_json("folder.json")
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a named pipe")
 def test_a_named_pipe_in_the_place_of_a_run_file_does_not_block_the_read(tmp_path):
     st = cs.RunStore.create(tmp_path / "run", "A question?")

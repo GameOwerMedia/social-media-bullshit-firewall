@@ -4,6 +4,7 @@ folders; the two-writer test starts real processes."""
 import json
 import os
 import stat
+import types
 
 import pytest
 
@@ -438,6 +439,23 @@ def test_a_file_that_is_not_a_regular_file_is_refused_before_it_is_opened(tmp_pa
     monkeypatch.setattr(cr.os, "open", lambda *a, **k: pytest.fail("a device was opened"))
     with pytest.raises(cr.ResearchError, match="not a regular file"):
         cr._read_file("CON", 100)
+
+
+def test_a_device_name_is_refused_on_the_name_alone_in_every_spelling(monkeypatch):
+    def nothing_may_be_looked_at(*_a, **_k):
+        raise AssertionError("the system was asked about a device name")
+    # only the module under test sees the stand-in; the real os stays as it is for everything else
+    monkeypatch.setattr(cr, "os", types.SimpleNamespace(name="nt", lstat=nothing_may_be_looked_at, open=nothing_may_be_looked_at))
+    for name in ("aux", "Nul.txt", "COM1:", "lpt9", "nul.tar.gz", "C:\\notes\\AUX", "C:/notes/con.json", "CONIN$", "\\\\.\\COM3", "aux "):
+        with pytest.raises(cr.ResearchError, match="not a regular file"):
+            cr._read_file(name, 100)
+
+
+def test_a_file_that_only_looks_like_a_device_name_is_an_ordinary_file(tmp_path):
+    for name in ("auxiliary.txt", "console.json", "com10.txt", "nullable"):
+        f = tmp_path / name
+        f.write_bytes(b"data")
+        assert cr._read_file(str(f), 100) == b"data"
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
