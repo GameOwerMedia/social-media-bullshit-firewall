@@ -314,14 +314,12 @@ def test_a_number_character_must_stand_in_the_span_as_a_whole_token_written_the_
 
 
 def test_a_cited_number_character_is_unsupported_unless_the_span_has_it_as_written(fx):
-    span_of = {}
-    for ev in fx.store.evidence():
-        span_of[ev["id"]] = ev["span"]
-    sid, eid = next(iter(fx.ev.values()))
-    span = span_of[eid]
-    sentence = f"The cited span says \u2173 and nothing like it. [{sid}:{eid}]"
-    r = gate(fx, [sentence])["sentences"][0]
-    assert r["label"] == "UNSUPPORTED" and r["gate"] == "G5" and "as written" in r["reason"], (r["label"], r["reason"], span)
+    sid, eid = fx.ev["p01:size"]                  # "The bridge is 1,240 metres long and carries four lanes of traffic."
+    base = "The bridge is 1,240 metres long and carries four lanes of traffic"
+    plain = gate(fx, [f"{base}. [{sid}:{eid}]"])["sentences"][0]
+    assert plain["label"] != "UNSUPPORTED", plain["reason"]
+    r = gate(fx, [f"{base}\u00b2. [{sid}:{eid}]"])["sentences"][0]
+    assert (r["label"], r["gate"]) == ("UNSUPPORTED", "G5") and "as written" in r["reason"], (r["label"], r["reason"])
 
 
 def test_a_quoted_or_bracketed_short_declarative_sentence_is_a_claim_under_strict_untagged(fx):
