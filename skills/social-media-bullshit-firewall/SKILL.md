@@ -119,8 +119,9 @@ against the stored page, counts what is still missing and says when to stop. Ove
 
 Then judge the claim as before (`verify` counts origins, `quote` checks a quote against a full text).
 In the rationale of every verdict, each factual sentence ends with the ids `[S#:e#]` of the evidence it rests on, one claim per
-sentence, using the numbers, dates and names of the passage. Tag your own opinions and summaries `[opinion]` or `[summary]`; a tag
-is ignored when the sentence has a number, a date, a year or a time (a proper name alone does not override it), so it never hides one. These sentences are what step 9 checks.
+sentence, using the numbers, dates and names of the passage. Tag every sentence that is not a fact `[opinion]` or `[summary]`; a tag
+is ignored when the sentence has a number, a date, a year or a time (a proper name alone does not override it), so it never hides one. A sentence with no
+citation and no tag has to be cited or tagged, or step 9 rejects it. These sentences are what step 9 checks.
 
 Public readers (`smbf.py read <source> ...`; MCP `read_public`): the page, feed, repository, paper or profile behind a post, as text
 in delimited blocks. Sources: `web`, `feed`, `github`, `youtube` (needs yt-dlp installed by the user), `wikipedia`, `wikidata`,
@@ -221,17 +222,20 @@ to one judge. A judge never changes the BULLSHIT LEVEL; agreement does not make 
 
 ### 9. Answer gate, then the report
 Before anything is shown, run the gate on the reasoning:
-`smbf.py gate --run RUN --report-json report.json --out report.gated.json` (a stand-alone note: `--report note.md --out-report gated.md`;
-MCP: `gate`). Every factual sentence of a researched FACT claim's rationale is checked mechanically: the cited passage must be in the
+`smbf.py gate --run RUN --report-json report.json --strict-untagged --out report.gated.json` (a stand-alone note: `--report note.md --strict-untagged --out-report gated.md`;
+MCP: `gate` with `strict_untagged` true). `--strict-untagged` is the setting this workflow uses: without it a sentence with no citation, number, date, name or tag is
+NON-FACTUAL and is never checked. Every factual sentence of a researched FACT claim's rationale is checked mechanically: the cited passage must be in the
 stored page, and the sentence's numbers, dates, names and negations must be in the passage. A sentence that fails is marked
 `[UNSUPPORTED G#: reason]` in place; `--strict` removes it. The report gets an `answer_gate` block with the counts per label, and the
 rendered report prints it as "Answer gate". The gate never changes a verdict.
+Without `--strict-untagged`, a sentence with no citation, number, date, name or tag is not checked at all: it keeps the label NON-FACTUAL, its result says
+`checked: false`, and the header counts it ("Not checked (no citation or tag): N", `unchecked_untagged` in the JSON). Read that count before you trust a clean header.
 
 - **Quote a span that contains the name the sentence uses.** The gate checks that every name of the sentence is in the cited passage:
   "The Eiffel Tower is 330 metres tall. [S1:e1]" is marked UNSUPPORTED when the passage you cited says "The tower is 330 metres"
   and never writes "Eiffel". Cite a passage that names it (the sentence before, or a heading) or add a second evidence item that
   does, or write the sentence with the words the passage uses. This is the gate working as designed, not an error to argue with.
-- Show the user the header with its counts and the verdicts it lists as having no surviving sentence. Fix those with better evidence
+- Show the user the header with its counts (supported, single source, unsupported, contested, non-factual, not checked) and the verdicts it lists as having no surviving sentence. Fix those with better evidence
   (more research); never restore a removed sentence by editing its citation.
 - Entailment (does the passage really mean what the sentence says) is not checked by the gate. Without a judge the header says
   "entailment not checked": say so. With judges: `gate --judge-pack`, answer `{"<id>": "SUPPORTED"|"PARTIAL"|"NOT"}` with a model of

@@ -158,6 +158,8 @@ def _check_answer_gate(ag) -> list:
         for k in ("sentences", "factual"):
             if not _is_nonneg_int(h.get(k)):
                 errs.append(f"answer_gate.header.{k} must be a non-negative integer")
+        if "unchecked_untagged" in h and not _is_nonneg_int(h["unchecked_untagged"]):
+            errs.append("answer_gate.header.unchecked_untagged must be a non-negative integer")
         ffg = h.get("first_failing_gate")
         if not isinstance(ffg, dict) or any(not _is_nonneg_int(v) for v in ffg.values()):
             errs.append("answer_gate.header.first_failing_gate must be an object of non-negative integers")

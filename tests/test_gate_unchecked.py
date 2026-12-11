@@ -1,0 +1,269 @@
+"""The answer gate says what it did not check: a sentence with no citation, number, date, name or tag stays NON-FACTUAL,
+is marked `checked: false`, and the header counts it; `--strict-untagged` requires a citation or a tag on every sentence.
+Offline, fictional."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+import smbf
+import smbf_answer as AN
+import smbf_gate as GT
+import smbf_mcp as M
+import smbf_render as R
+import smbf_research as RS
+import smbf_schema as S
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "research"))
+from fixture_run import Fixture  # noqa: E402
+from helpers import valid_report  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# (sentence, kind) kinds: "fact" an uncited claim with no number, date or name; "opinion" an untagged opinion
+UNCITED = [
+    ("It was painted green last year.", "fact"),
+    ("The bridge was painted green last year.", "fact"),
+    ("The mayor resigned after the bridge collapsed.", "fact"),
+    ("The company went bankrupt.", "fact"),
+    ("Scientists found that the drug cures cancer.", "fact"),
+    ("The vaccine causes infertility.", "fact"),
+    ("The president signed the law on Tuesday.", "fact"),
+    ("Police arrested the driver.", "fact"),
+    ("The bridge is closed to traffic.", "fact"),
+    ("The Harbour Bridge collapsed.", "fact"),
+    ("Nobody was hurt.", "fact"),
+    ("The tool is open source and free.", "fact"),
+    ("The app steals your passwords.", "fact"),
+    ("He admitted the fraud in court.", "fact"),
+    ("This matters for commuters.", "opinion"),
+    ("In short, the evidence is thin.", "opinion"),
+    ("I think the bridge is beautiful.", "opinion"),
+]
+GOOD = "The Harbor Bridge in Marlowe Bay opened on 12 March 2024. [@p01:open]"
+FLAG = "not checked: no citation, number, date, name or tag"
+HINT = "Run the gate with --strict-untagged to require a citation or a tag on every sentence."
+
+
+@pytest.fixture
+def fx(tmp_path):
+    f = Fixture(root=tmp_path / "run")
+    yield f
+    f.close()
+
+
+def gate(fx, sentences, **kw):
+    return GT.run_gate(fx.store, "\n\n".join(sentences) + "\n", "mark", **kw)
+
+
+def by_text(out):
+    return {s["text"].strip(): s for s in out["sentences"]}
+
+
+def test_default_keeps_the_labels_and_marks_the_fall_through_as_not_checked(fx):
+    cited = fx.cite(GOOD)
+    out = gate(fx, [cited] + [s for s, _ in UNCITED])
+    rows = by_text(out)
+    fall = [s for s, _ in UNCITED if rows[s]["reason"] == GT.UNTAGGED_REASON]
+    assert len(fall) >= 11                                           # the 11 uncited facts of the example list
+    for s in fall:
+        r = rows[s]
+        assert r["label"] == "NON-FACTUAL", s                        # today's label is kept
+        assert r["checked"] is False, s
+        assert FLAG in r["flags"], s
+    assert out["header"]["unchecked_untagged"] == len(fall)
+    assert rows[cited]["checked"] is True and FLAG not in rows[cited]["flags"]
+    today = [rows[s]["label"] for s, k in UNCITED if k == "fact"]    # as before: 11 NON-FACTUAL, 3 UNSUPPORTED
+    assert (today.count("NON-FACTUAL"), today.count("UNSUPPORTED")) == (11, 3)
+    assert sum(out["header"]["labels"].values()) == len(out["sentences"])
+
+
+def test_questions_tags_abstention_and_short_lines_are_unchecked_but_not_counted(fx):
+    cited = fx.cite(GOOD)
+    out = gate(fx, ["Did the company go bankrupt?", "[opinion] The plan is wise.", "[summary] This note lists the findings.",
+                    "Not found in the fetched sources.", "all good.", cited])
+    rows = out["sentences"]
+    assert [r["label"] for r in rows[:5]] == ["NON-FACTUAL"] * 5
+    assert [r["checked"] for r in rows[:5]] == [False] * 5
+    assert [r["reason"] for r in rows[:5]] == ["question", "tagged opinion", "tagged summary", "abstention line", "too short to be a claim"]
+    for r in rows[:5]:
+        assert FLAG not in r["flags"]
+    assert rows[5]["checked"] is True
+    assert out["header"]["unchecked_untagged"] == 0
+
+
+def test_strict_untagged_makes_every_uncited_declarative_sentence_unsupported_at_g2(fx):
+    facts = [s for s, k in UNCITED if k == "fact"]
+    opinions = [s for s, k in UNCITED if k == "opinion"]
+    assert len(facts) == 14
+    rows = by_text(gate(fx, facts + opinions, strict_untagged=True))
+    for s in facts + opinions:
+        assert (rows[s]["label"], rows[s]["gate"]) == ("UNSUPPORTED", "G2"), s
+        assert rows[s]["checked"] is True, s
+    out = gate(fx, facts + opinions, strict_untagged=True)
+    assert out["header"]["unchecked_untagged"] == 0
+    tagged = gate(fx, [f"[opinion] {s}" for s in opinions] + ["Did the company go bankrupt?"], strict_untagged=True)
+    for r in tagged["sentences"]:
+        assert r["label"] == "NON-FACTUAL" and r["checked"] is False, r["text"]     # tags and questions keep their treatment
+    assert tagged["header"]["unchecked_untagged"] == 0
+
+
+def test_the_opinion_sentences_are_counted_untagged_and_not_counted_when_tagged(fx):
+    opinions = [s for s, k in UNCITED if k == "opinion"]
+    assert gate(fx, opinions)["header"]["unchecked_untagged"] == len(opinions)
+    tagged = gate(fx, [f"[opinion] {s}" for s in opinions])
+    assert tagged["header"]["unchecked_untagged"] == 0
+    assert [s["label"] for s in tagged["sentences"]] == ["NON-FACTUAL"] * len(opinions)
+
+
+def test_the_header_line_is_in_the_text_and_the_count_in_the_json_summary(fx):
+    cited = fx.cite(GOOD)
+    out = gate(fx, ["The company went bankrupt.", "The vaccine causes infertility.", cited])
+    assert out["header"]["unchecked_untagged"] == 2
+    head = out["gated_report"].split("\n\n")[0]
+    assert f"> Not checked (no citation or tag): 2. {HINT}" in head
+    assert "Non-factual: 2." in head                                  # the existing count lines stay as they are
+    zero = gate(fx, [cited])
+    assert zero["header"]["unchecked_untagged"] == 0
+    zero_head = zero["gated_report"].split("\n\n")[0]
+    assert "> Not checked (no citation or tag): 0." in zero_head
+    assert "--strict-untagged" not in zero_head                       # the hint only when the count is above zero
+    assert "unchecked_untagged" in json.loads(json.dumps(zero["header"]))
+
+
+def _report(fx, rationales):
+    rep = S.template(url="https://social.example/post/1", text="The bridge opened in March 2024.", platform=None)
+    rep["fetch"] = {"stealth": False, "backend": "http (urllib, one plain GET, no cookies)"}
+    for i, text in enumerate(rationales, 1):
+        rep["claims"].append({"id": f"c{i}", "text": f"claim {i}", "claim_type": "FACT", "centrality": 1, "researched": True,
+                              "verdict": "TRUE", "confidence": "MEDIUM", "rationale": fx.cite(text),
+                              "evidence": [{"url": "https://news-a.example/story", "source_type": "PRIMARY", "stance": "SUPPORTS"}]})
+    assert S.validate(rep) == []
+    return rep
+
+
+def test_a_gated_report_carries_the_count_and_render_shows_it_in_both_languages(fx):
+    rep = _report(fx, [GOOD + " The company went bankrupt. The app steals your passwords.",
+                       GOOD + " The vaccine causes infertility."])
+    new, _ = AN.gate_report(rep, fx.store)
+    assert S.validate(new) == []
+    block = new["answer_gate"]
+    assert block["header"]["unchecked_untagged"] == 3
+    assert [c["unchecked_untagged"] for c in block["claims"]] == [2, 1]
+    en = R.render(new, lang="en")
+    assert f"Not checked (no citation or tag): 3. {HINT}" in en
+    assert "Niesprawdzone (bez cytatu ani znacznika): 3." in R.render(new, lang="pl")
+    strict, _ = AN.gate_report(rep, fx.store, strict_untagged=True)
+    header = strict["answer_gate"]["header"]
+    assert header["unchecked_untagged"] == 0 and header["labels"]["UNSUPPORTED"] == 3
+    assert "Not checked (no citation or tag): 0." in R.render(strict, lang="en")
+    assert S.validate(strict) == []
+
+
+def test_a_report_with_a_bad_count_does_not_validate(fx):
+    rep = _report(fx, [GOOD + " The company went bankrupt."])
+    new, _ = AN.gate_report(rep, fx.store)
+    new["answer_gate"]["header"]["unchecked_untagged"] = -1
+    assert any("unchecked_untagged" in e for e in S.validate(new))
+
+
+def test_an_older_report_without_the_count_renders_without_the_line():
+    rep = valid_report()
+    rep["answer_gate"] = {"schema": S.ANSWER_GATE_SCHEMA, "mode": "mark", "judges": {"judges": 0, "mode": "none", "note": ""},
+                          "claims": [], "unbacked_verdicts": [], "sources": [],
+                          "header": {"sentences": 1, "factual": 1, "labels": {k: 0 for k in S.ANSWER_GATE_LABELS}, "first_failing_gate": {},
+                                     "entailment": "entailment not checked", "notice": "n"}}
+    assert S.validate(rep) == []
+    assert "Not checked (no citation or tag)" not in R.render(rep, "en")
+
+
+# --- the command line, the MCP tool and the skill text -----------------------------------------------------------------
+
+def run(capsys, *argv):
+    code = smbf.main([str(a) for a in argv])
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def test_the_command_line_switch_changes_the_labels_of_a_note(capsys, fx, tmp_path):
+    note = tmp_path / "note.md"
+    note.write_text("The company went bankrupt.\n\nThe vaccine causes infertility.\n\n" + fx.cite(GOOD) + "\n", encoding="utf-8")
+    code, out, _ = run(capsys, "gate", "--run", fx.store.root, "--report", note)
+    plain = json.loads(out)
+    assert code == 0 and plain["header"]["unchecked_untagged"] == 2 and plain["header"]["labels"]["UNSUPPORTED"] == 0
+    code, out, _ = run(capsys, "gate", "--run", fx.store.root, "--report", note, "--strict-untagged")
+    strict = json.loads(out)
+    assert code == 0 and strict["header"]["unchecked_untagged"] == 0 and strict["header"]["labels"]["UNSUPPORTED"] == 2
+    assert [(s["label"], s["gate"]) for s in strict["sentences"][:2]] == [("UNSUPPORTED", "G2")] * 2
+
+
+def test_the_command_line_switch_reaches_a_gated_report_json(capsys, fx, tmp_path):
+    rep = _report(fx, [GOOD + " The company went bankrupt."])
+    src, dst = tmp_path / "report.json", tmp_path / "gated.json"
+    src.write_text(json.dumps(rep), encoding="utf-8")
+    assert run(capsys, "gate", "--run", fx.store.root, "--report-json", src, "--out", dst)[0] == 0
+    assert json.loads(dst.read_text(encoding="utf-8"))["answer_gate"]["header"]["unchecked_untagged"] == 1
+    assert run(capsys, "gate", "--run", fx.store.root, "--report-json", src, "--out", dst, "--strict-untagged")[0] == 0
+    assert json.loads(dst.read_text(encoding="utf-8"))["answer_gate"]["header"]["unchecked_untagged"] == 0
+
+
+def _help(capsys, *argv):
+    with pytest.raises(SystemExit):
+        smbf.main([*argv, "--help"])
+    return " ".join(capsys.readouterr().out.split())
+
+
+def test_the_switch_is_listed_in_help_with_its_text(capsys):
+    text = _help(capsys, "gate")
+    assert "--strict-untagged" in text
+    assert "require a citation or a tag" in text and "on every declarative sentence" in text
+    assert "the header counts it as not checked" in text
+    assert "--strict-untagged" in " ".join(smbf.__doc__.split())
+    check = GT.build_parser()
+    sub = next(a for a in check._actions if getattr(a, "choices", None))
+    text = " ".join(sub.choices["check"].format_help().split())
+    assert "--strict-untagged" in text and "the header counts it as not checked" in text
+
+
+def test_the_json_file_options_say_they_take_a_path(capsys):
+    assert "path to a JSON file with [" in _help_of(RS.build_parser(), "evidence")
+    assert "path to a JSON file with {" in _help_of(RS.build_parser(), "plan")
+    assert "path to a JSON file with a list of" in _help_of(RS.build_parser(), "results")
+    gate_help = _help(capsys, "gate")
+    for opt in ("--verdicts", "--judge-a", "--judge-b"):
+        assert f"{opt} " in gate_help
+    assert gate_help.count("path to a JSON file") >= 3
+
+
+def _help_of(parser, name):
+    sub = next(a for a in parser._actions if getattr(a, "choices", None))
+    return " ".join(sub.choices[name].format_help().split())
+
+
+def test_the_mcp_tool_takes_a_boolean_and_passes_it_through(tmp_path):
+    import inspect
+    p = inspect.signature(M.gate).parameters["strict_untagged"]
+    assert p.default is False and p.annotation in (bool, "bool")
+    assert "strict_untagged" in M.gate.__doc__ and "unchecked_untagged" in M.gate.__doc__
+    f = Fixture(root=Path(M._run_dir("unchecked")))
+    try:
+        text = "The company went bankrupt.\n\nThe vaccine causes infertility."
+        default = M.gate("unchecked", text)
+        assert default["header"]["unchecked_untagged"] == 2 and default["sentences"] == []
+        strict = M.gate("unchecked", text, strict_untagged=True)
+        assert strict["header"]["unchecked_untagged"] == 0
+        assert [(s["label"], s["gate"]) for s in strict["sentences"]] == [("UNSUPPORTED", "G2")] * 2
+    finally:
+        f.close()
+
+
+def test_the_skill_workflow_runs_the_gate_with_the_switch():
+    skill = (ROOT / "skills" / "social-media-bullshit-firewall" / "SKILL.md").read_text(encoding="utf-8")
+    steps = [ln for ln in skill.splitlines() if "smbf.py" in ln and " gate " in ln and "--run" in ln]
+    assert steps
+    for ln in steps:
+        assert "--strict-untagged" in ln, ln
+    assert "[opinion]" in skill and "[summary]" in skill

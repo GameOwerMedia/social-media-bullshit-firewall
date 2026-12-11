@@ -132,14 +132,14 @@ def _body_of(out: dict) -> str:
 
 
 def gate_report(report: dict, store, strict: bool = False, lang: str = "auto", verdicts: dict | None = None,
-                judges: dict | None = None, fresh_policy: str = "label") -> tuple[dict, dict]:
+                judges: dict | None = None, fresh_policy: str = "label", strict_untagged: bool = False) -> tuple[dict, dict]:
     """Gate the rationales of a report. Returns (report with gated rationales and an `answer_gate` block, gate output).
     The input report is not modified."""
     doc, token, spans = build_document(report)
     if not doc:
         raise GT.GateError("no researched FACT claim with a decisive verdict and a rationale: nothing to gate")
     mode = "remove" if strict else "mark"
-    out = GT.run_gate(store, doc, mode, False, fresh_policy, GT.MIN_OVERLAP, lang, verdicts)
+    out = GT.run_gate(store, doc, mode, strict_untagged, fresh_policy, GT.MIN_OVERLAP, lang, verdicts)
     body = _body_of(out)
     heads = [m for m in _HEAD.finditer(body) if m.group(1) == token]
     if [m.group(2) for m in heads] != [_ordinal(i) for i in range(len(spans))]:
@@ -162,14 +162,17 @@ def gate_report(report: dict, store, strict: bool = False, lang: str = "auto", v
     cited = set()
     for sp in spans:
         counts = {k: 0 for k in GT.LABELS}
+        unchecked = 0
         for r in results:
             if sp["start"] <= r["start"] < sp["end"]:
                 counts[r["label"]] += 1
+                unchecked += r["label"] == "NON-FACTUAL" and r["reason"] == GT.UNTAGGED_REASON
                 cited.update(c["source"] for c in r.get("citations") or [] if c.get("source"))
         survivors = sum(counts[k] for k in COUNTED)
         per_claim.append({"id": sp["id"], "sentences": sum(counts.values()), "supported": counts["SUPPORTED-BY-SPAN"],
                           "single_source": counts["SINGLE-SOURCE"], "unsupported": counts["UNSUPPORTED"],
-                          "contested": counts["CONTESTED"], "non_factual": counts["NON-FACTUAL"], "survivors": survivors})
+                          "contested": counts["CONTESTED"], "non_factual": counts["NON-FACTUAL"], "unchecked_untagged": unchecked,
+                          "survivors": survivors})
     h = out["header"]
     # the section headings added around each rationale are not sentences of the report: take them out of the counts
     heads = [r for r in results if not any(sp["start"] <= r["start"] < sp["end"] for sp in spans)]
@@ -177,7 +180,7 @@ def gate_report(report: dict, store, strict: bool = False, lang: str = "auto", v
         raise GT.GateError("a section heading was read as a factual sentence; refusing to show a half-gated report")
     h = {**h, "sentences": h["sentences"] - len(heads), "labels": {**h["labels"], "NON-FACTUAL": h["labels"]["NON-FACTUAL"] - len(heads)}}
     block = {"schema": SCHEMA, "mode": mode, "run": Path(str(store.root)).name,
-             "header": {k: h[k] for k in ("sentences", "factual", "labels", "first_failing_gate", "removed", "marked", "abstentions",
+             "header": {k: h[k] for k in ("sentences", "factual", "labels", "unchecked_untagged", "first_failing_gate", "removed", "marked", "abstentions",
                                           "entailment", "notice")},
              "claims": per_claim,
              "unbacked_verdicts": [p["id"] for p in per_claim if p["survivors"] == 0],

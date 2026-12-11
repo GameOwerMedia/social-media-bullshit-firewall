@@ -25,8 +25,10 @@ Tools (all read-only):
   research_evidence(run, items)          evidence items; every quoted passage is checked verbatim against the stored page at once
   research_gaps(run)                     per sub-question coverage and what is missing, plus the budgets
   research_next_round(run)               close the round and open the next, or report why the research must stop
-  gate(run, report, strict?, verdicts?)  the answer gate: every factual sentence of a finished note must rest on a stored passage;
-                                         failures are marked UNSUPPORTED (removed when strict)
+  gate(run, report, strict?, verdicts?, strict_untagged?)  the answer gate: every factual sentence of a finished note must rest on a stored
+                                         passage; failures are marked UNSUPPORTED (removed when strict); a sentence with no citation, number,
+                                         date, name or tag is not checked and is counted in the header (strict_untagged requires a citation
+                                         or a tag on every sentence)
   gate_judge_pack(run, report)           the sentences and passages a judge reads for the entailment check
   read_public(source, target, action?, lang?, limit?, captions?)  public content as text in delimited untrusted blocks: a web page, a feed,
                                          GitHub, YouTube (when yt-dlp is installed), Wikipedia, Wikidata, the Internet Archive, Mastodon,
@@ -324,13 +326,13 @@ def research_next_round(run: str) -> dict:
     return _research(lambda RS, SB: _engine(RS, SB, run).next_round())
 
 
-def gate(run: str, report: str, strict: bool = False, verdicts: dict | None = None) -> dict:
-    """The answer gate. report is your finished note or answer in Markdown or plain text, every factual sentence ending with the ids [S#:e#] of the evidence it rests on (tag opinions [opinion] and summaries [summary]; a tag never hides a number or a date). Each sentence is checked mechanically: the cited passage must be in the stored page, and the sentence's numbers, dates, names and negations must be in the passage. Failing sentences are marked UNSUPPORTED in place, or removed when strict. Show the user gated_report and the header with the counts. verdicts (optional) are saved judge answers {"s3": {"g8": "SUPPORTED"|"PARTIAL"|"NOT"}}; without them the header says entailment not checked. The gate reduces unsupported sentences; it does not prove the sources right."""
+def gate(run: str, report: str, strict: bool = False, verdicts: dict | None = None, strict_untagged: bool = False) -> dict:
+    """The answer gate. report is your finished note or answer in Markdown or plain text, every factual sentence ending with the ids [S#:e#] of the evidence it rests on (tag opinions [opinion] and summaries [summary]; a tag never hides a number or a date). Each sentence is checked mechanically: the cited passage must be in the stored page, and the sentence's numbers, dates, names and negations must be in the passage. Failing sentences are marked UNSUPPORTED in place, or removed when strict. A sentence with no citation, number, date, name or tag is not checked: the header counts it (unchecked_untagged) and the text header says "Not checked (no citation or tag): N"; set strict_untagged to true to require a citation or a tag on every sentence (the sentence is then UNSUPPORTED), and tag your opinion and summary sentences [opinion] or [summary]. Show the user gated_report and the header with the counts. verdicts (optional) are saved judge answers {"s3": {"g8": "SUPPORTED"|"PARTIAL"|"NOT"}}; without them the header says entailment not checked. The gate reduces unsupported sentences; it does not prove the sources right."""
     import smbf_gate as GT
     import smbf_store as SB
     try:
         with contextlib.redirect_stdout(sys.stderr):
-            out = GT.run_gate(SB.RunStore.open(_run_dir(run)), report, "remove" if strict else "mark", False, "label", GT.MIN_OVERLAP, "auto", verdicts)
+            out = GT.run_gate(SB.RunStore.open(_run_dir(run)), report, "remove" if strict else "mark", bool(strict_untagged), "label", GT.MIN_OVERLAP, "auto", verdicts)
     except (GT.GateError, SB.StoreError, ValueError) as e:
         return {"error": str(e)}
     keep = [{k: r[k] for k in ("id", "label", "gate", "reason", "text")} for r in out["sentences"] if r["label"] != "NON-FACTUAL"]

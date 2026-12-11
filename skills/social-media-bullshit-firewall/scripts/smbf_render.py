@@ -41,6 +41,8 @@ T = {
         "ce_not": "NOT DOUBLE-VERIFIED", "ce_why": "Reason", "ce_cols": "| # | judge A | judge B | result |",
         "ag": "Answer gate (the reasoning of the verdicts, checked against the stored sources)",
         "ag_line": "{sentences} sentences checked, {factual} factual. Supported by a passage: {sup}. Single source: {single}. Unsupported: {uns} ({how}). Contested: {con}. Non-factual: {non}.",
+        "ag_unchecked": "Not checked (no citation or tag): {n}.",
+        "ag_unchecked_hint": "Run the gate with --strict-untagged to require a citation or a tag on every sentence.",
         "ag_marked": "marked in place", "ag_removed": "removed", "ag_none": "none", "ag_first": "First failing gate",
         "ag_unbacked": "Verdicts with no sentence that survived the gate (the verdict stands on nothing the gate could check)",
         "ag_sources": "Sources cited by the gated sentences", "ag_cols": "| id | address | fetched | text came from |",
@@ -72,6 +74,8 @@ T = {
         "ce_not": "BEZ PODW\u00d3JNEJ WERYFIKACJI", "ce_why": "Pow\u00f3d", "ce_cols": "| # | s\u0119dzia A | s\u0119dzia B | wynik |",
         "ag": "Bramka odpowiedzi (uzasadnienia werdykt\u00f3w sprawdzone z zapisanymi \u017ar\u00f3d\u0142ami)",
         "ag_line": "Sprawdzono zda\u0144: {sentences}, w tym faktograficznych: {factual}. Poparte fragmentem \u017ar\u00f3d\u0142a: {sup}. Jedno \u017ar\u00f3d\u0142o: {single}. Niepoparte: {uns} ({how}). Sporne: {con}. Nie-faktograficzne: {non}.",
+        "ag_unchecked": "Niesprawdzone (bez cytatu ani znacznika): {n}.",
+        "ag_unchecked_hint": "Uruchom bramk\u0119 z --strict-untagged, \u017ceby wymaga\u0107 cytatu albo znacznika przy ka\u017cdym zdaniu.",
         "ag_marked": "oznaczone na miejscu", "ag_removed": "usuni\u0119te", "ag_none": "brak", "ag_first": "Pierwsza nieprzej\u015bta bramka",
         "ag_unbacked": "Werdykty bez zdania, kt\u00f3re przesz\u0142o bramk\u0119 (werdykt nie opiera si\u0119 na niczym, co bramka mog\u0142a sprawdzi\u0107)",
         "ag_sources": "\u0179r\u00f3d\u0142a cytowane przez zdania poddane bramce", "ag_cols": "| id | adres | pobrano | sk\u0105d tekst |",
@@ -153,6 +157,10 @@ def _teardown(vt: dict, t: dict) -> list:
     return L
 
 
+def _is_count(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool) and x >= 0
+
+
 def _answer_gate(ag: dict, t: dict) -> list:
     """The header of the answer gate with its counts per label; every dynamic string goes through smbf_md."""
     h, lb = ag["header"], ag["header"]["labels"]
@@ -160,6 +168,9 @@ def _answer_gate(ag: dict, t: dict) -> list:
     L = [f"## {t['ag']}", "",
          t["ag_line"].format(sentences=int(h["sentences"]), factual=int(h["factual"]), sup=lb["SUPPORTED-BY-SPAN"], single=lb["SINGLE-SOURCE"],
                              uns=lb["UNSUPPORTED"], how=how, con=lb["CONTESTED"], non=lb["NON-FACTUAL"]), ""]
+    unchecked = h.get("unchecked_untagged")
+    if _is_count(unchecked):
+        L += [t["ag_unchecked"].format(n=unchecked) + (" " + t["ag_unchecked_hint"] if unchecked > 0 else ""), ""]
     first = ", ".join(f"{_cell(g)} {int(n)}" for g, n in (h.get("first_failing_gate") or {}).items() if n)
     if first:
         L += [f"{t['ag_first']}: {first}.", ""]

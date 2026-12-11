@@ -19,8 +19,9 @@ the report schema, the BULLSHIT LEVEL (0-999) and the rendered report.
   smbf.py media <file> [--frames] [--ocr] [--speech]      (exiftool, c2patool, ffmpeg, rapidocr, faster-whisper; all optional)
   smbf.py research init|plan|results|search|fetch|add-text|tag|read|evidence|gaps|stop|next-round|status --run DIR ...
                                               (deep research: you plan, search and read; the engine stores, checks quotes, finds copies, counts gaps)
-  smbf.py gate --run DIR (--report note.md | --report-json report.json) [--strict] [--out F] [--judge-pack | --judge-a F --family-a M [--judge-b F --family-b M]]
-                                              (answer gate: unsupported sentences are marked, or removed with --strict; the counts go in the report)
+  smbf.py gate --run DIR (--report note.md | --report-json report.json) [--strict] [--strict-untagged] [--out F] [--judge-pack | --judge-a F --family-a M [--judge-b F --family-b M]]
+                                              (answer gate: unsupported sentences are marked, or removed with --strict; the counts go in the report;
+                                              --strict-untagged requires a citation or a tag on every sentence)
   smbf.py handle check --name N --site ID [--site ID]... --purpose P --acknowledge-opt-in | sites | doctor
                                               (does ONE exact account name exist on named public sites; evidence for one claim, never a people search)
   smbf.py read web|feed|github|youtube|wikipedia|wikidata|archive|mastodon|bluesky|hackernews|doi|sources ...
@@ -478,7 +479,7 @@ def cmd_gate(a):
             verdicts, judges = AN.judge_verdicts(_read_json_file(a.judge_a, "judge A") if a.judge_a else None, a.family_a,
                                                  _read_json_file(a.judge_b, "judge B") if a.judge_b else None, a.family_b)
         if report is not None:
-            new, out = AN.gate_report(report, store, a.strict, a.lang, verdicts or None, judges, a.fresh_policy)
+            new, out = AN.gate_report(report, store, a.strict, a.lang, verdicts or None, judges, a.fresh_policy, a.strict_untagged)
             errs = S.validate(new)
             if errs:
                 raise GT.GateError("the gated report did not validate: " + "; ".join(errs[:5]))
@@ -488,7 +489,7 @@ def cmd_gate(a):
                 _print_json(new)
             h = new["answer_gate"]["header"]
         else:
-            out = GT.run_gate(store, text, "remove" if a.strict else "mark", False, a.fresh_policy, GT.MIN_OVERLAP, a.lang, verdicts or None)
+            out = GT.run_gate(store, text, "remove" if a.strict else "mark", a.strict_untagged, a.fresh_policy, GT.MIN_OVERLAP, a.lang, verdicts or None)
             if judges:
                 out["header"]["judges"] = judges
             if a.out_report:
@@ -660,9 +661,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--stealth", action="store_true", help="OPT-IN: real stealth fetch (headless browser, realistic fingerprint); the report says stealth: on. Never past a login, paywall or CAPTCHA, no CAPTCHA solving, no cookies")
     c.add_argument("--domains", action="store_true", help="also check linked domains (RDAP, DNS, hosting, redirects)")
     c.add_argument("--satire", action="store_true", help="the subject is known satire")
-    c.add_argument("--posts", help="posts.json for repost and coordination checks")
-    c.add_argument("--account", help="account.json with public profile numbers")
-    c.add_argument("--media-meta", dest="media_meta", help="JSON from c2patool or exiftool")
+    c.add_argument("--posts", help="path to a JSON file (posts.json) for repost and coordination checks")
+    c.add_argument("--account", help="path to a JSON file (account.json) with public profile numbers")
+    c.add_argument("--media-meta", dest="media_meta", help="path to a JSON file with the output of c2patool or exiftool")
     c.add_argument("--media", action="append", help="a local image, video or audio file of the post (repeatable)")
     c.add_argument("--clip", action="store_true", help="download the public clip of the post with yt-dlp (no cookies, no login)")
     c.add_argument("--frames", action="store_true", help="keyframes of videos with ffmpeg")
@@ -673,7 +674,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--rating", action="store_true", help="add an INFLUENCER RATING (0-100, its own scale) of the post's author; needs --public")
     c.add_argument("--author", help="the author's handle for --rating (else subject.author_handle)")
     c.add_argument("--rating-platform", dest="rating_platform")
-    c.add_argument("--rating-input", dest="rating_input", help="rating input JSON (docs/influencer-rating.md), e.g. X API public_metrics from the agent's tools")
+    c.add_argument("--rating-input", dest="rating_input", help="path to a JSON file with the rating input (docs/influencer-rating.md), e.g. X API public_metrics from the agent's tools")
     c.add_argument("--rating-online", dest="rating_online", action="store_true", help="fetch the author's public numbers from an allowed public API (Bluesky, Mastodon, YouTube with the user's own key)")
     c.add_argument("--public", action="store_true", help="I confirm the author is a public account (creator, brand, outlet, public figure)")
     c.add_argument("--out")
@@ -719,13 +720,17 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--report", help="a finished note: Markdown or plain text with [S#:e#] citation ids")
     g.add_argument("--report-json", dest="report_json", help="a report.json: the rationales of its researched FACT claims are gated and the answer_gate block is added")
     s.add_argument("--strict", action="store_true", help="remove the sentences that fail (default: mark them in place)")
+    s.add_argument("--strict-untagged", dest="strict_untagged", action="store_true",
+                   help="require a citation or a tag ([opinion], [summary]) on every declarative sentence: an untagged sentence with no number, "
+                        "date, name or citation is UNSUPPORTED at G2 instead of NON-FACTUAL and not checked (default: it stays NON-FACTUAL and "
+                        "the header counts it as not checked)")
     s.add_argument("--lang", choices=("auto", "en", "pl"), default="auto")
     s.add_argument("--fresh-policy", dest="fresh_policy", choices=("label", "fail"), default="label")
     s.add_argument("--judge-pack", dest="judge_pack", action="store_true", help="print the sentences and passages a judge reads for the entailment check, then stop")
-    s.add_argument("--verdicts", help='saved judge verdicts per sentence id: {"s3": {"g8": "SUPPORTED", "g9": ["PARTIAL", "NOT"]}}')
-    s.add_argument("--judge-a", dest="judge_a", help='saved answer of judge A: {"s3": "SUPPORTED"|"PARTIAL"|"NOT"}')
+    s.add_argument("--verdicts", help='path to a JSON file with saved judge verdicts per sentence id: {"s3": {"g8": "SUPPORTED", "g9": ["PARTIAL", "NOT"]}}')
+    s.add_argument("--judge-a", dest="judge_a", help='path to a JSON file with the saved answer of judge A: {"s3": "SUPPORTED"|"PARTIAL"|"NOT"}')
     s.add_argument("--family-a", dest="family_a")
-    s.add_argument("--judge-b", dest="judge_b")
+    s.add_argument("--judge-b", dest="judge_b", help='path to a JSON file with the saved answer of judge B: {"s3": "SUPPORTED"|"PARTIAL"|"NOT"}')
     s.add_argument("--family-b", dest="family_b")
     s.add_argument("--out", help="with --report-json: write the gated report here (default: print it)")
     s.add_argument("--out-report", dest="out_report", help="with --report: write the gated note here")
@@ -744,9 +749,9 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_quote)
     s = sub.add_parser("cross-exam", help="two judges from two DIFFERENT model families; same family or a missing judge is reported as SINGLE_FAMILY or UNVERIFIED")
     s.add_argument("--report", help="report.json to cross-examine; judges not given as files come from SMBF_JUDGE_A and SMBF_JUDGE_B (keys from the environment only)")
-    s.add_argument("--a", help="saved answer of judge A (JSON), for example from the host agent following 'judge-pack'")
+    s.add_argument("--a", help="path to a JSON file with the saved answer of judge A, for example from the host agent following 'judge-pack'")
     s.add_argument("--family-a", dest="family_a", help="model family that produced --a (anthropic, openai, google, xai, ...)")
-    s.add_argument("--b", help="saved answer of judge B (JSON)")
+    s.add_argument("--b", help="path to a JSON file with the saved answer of judge B")
     s.add_argument("--family-b", dest="family_b", help="model family that produced --b")
     s.add_argument("--out", help="with --report: write the report with the cross_exam block to this file")
     s.set_defaults(fn=cmd_cross_exam)
@@ -754,7 +759,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("target", nargs="?", help="a local video file, or a public link (downloaded with yt-dlp, no cookies)")
     s.add_argument("--package", help="an existing rea-video package folder (after 'smbf rea review' and 'apply-review'): rebuild the report from it without decomposing again")
     s.add_argument("--out")
-    s.add_argument("--compare-with", dest="compare_with", help="teardown JSON or report.json of another video: lists keyframes that also appear there (recycled footage candidate)")
+    s.add_argument("--compare-with", dest="compare_with", help="path to a JSON file, a teardown or report.json of another video: lists keyframes that also appear there (recycled footage candidate)")
     s.add_argument("--teardown-allow-online", dest="teardown_allow_online", action="store_true", help="OFF by default: allows what sends footage out or costs money. Needs the user's yes for this job")
     s.add_argument("--json", action="store_true")
     s.add_argument("--lang", choices=("en", "pl"), default="en")
@@ -767,15 +772,15 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("target", nargs="?", help="a handle or profile URL")
     s.add_argument("--platform", choices=sorted(set(RT.ONLINE) | set(RT.BLOCKED)))
     s.add_argument("--public", action="store_true", help="required: I confirm this is a public account (creator, brand, outlet, public figure), not a private person")
-    s.add_argument("--input", help="rating input JSON (docs/influencer-rating.md); works offline")
-    s.add_argument("--x-user", dest="x_user", help="X API v2 user JSON with public_metrics, from the agent's own X tools")
-    s.add_argument("--x-posts", dest="x_posts", help="X API v2 timeline JSON with public_metrics")
-    s.add_argument("--history", help="follower history JSON: {source, history: [{date, followers}]}")
-    s.add_argument("--comments", help="comment sample JSON: {source, comments: [{handle, text}]}")
+    s.add_argument("--input", help="path to a JSON file with the rating input (docs/influencer-rating.md); works offline")
+    s.add_argument("--x-user", dest="x_user", help="path to a JSON file with the X API v2 user object and public_metrics, from the agent's own X tools")
+    s.add_argument("--x-posts", dest="x_posts", help="path to a JSON file with the X API v2 timeline and public_metrics")
+    s.add_argument("--history", help="path to a JSON file with the follower history: {source, history: [{date, followers}]}")
+    s.add_argument("--comments", help="path to a JSON file with a comment sample: {source, comments: [{handle, text}]}")
     s.add_argument("--online", action="store_true", help="fetch from an allowed public API: Bluesky, Mastodon, YouTube (the user's own key in SMBF_YOUTUBE_API_KEY)")
-    s.add_argument("--judge-a", dest="judge_a")
+    s.add_argument("--judge-a", dest="judge_a", help="path to a JSON file with the saved answer of judge A")
     s.add_argument("--family-a", dest="family_a")
-    s.add_argument("--judge-b", dest="judge_b")
+    s.add_argument("--judge-b", dest="judge_b", help='path to a JSON file with the saved answer of judge B: {"s3": "SUPPORTED"|"PARTIAL"|"NOT"}')
     s.add_argument("--family-b", dest="family_b")
     s.add_argument("--judge-pack", dest="judge_pack", action="store_true", help="print the prompt for the two judges instead of the rating")
     s.add_argument("--out")
