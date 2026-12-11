@@ -174,8 +174,10 @@ found in the fetched sources" are checked like any other sentence when they carr
 matched as a whole word (or the same word with a short ending), not by its first letters; a negation must sit on the same word in
 the passage; a bare year is not accepted as a quantity because the passage mentions that year; `1.234` is 1.234 in English and 1234
 in Polish, never both; a figure that cannot be read (`1.234.56`) cannot match; per mille and percent, kelvin and a plain number
-are different things. Format characters (a zero-width space and the like) are removed before anything is compared, in the
-sentence and in the passage, so a hidden character inside a name neither hides the name nor makes another name match.
+are different things. Invisible characters (format characters such as a zero-width space, control characters other than tab and
+newline, the combining grapheme joiner) are removed before numbers are read, in the sentence and in the passage, so a hidden
+character inside a name or a number neither hides it nor makes another one match; a number is a whole run of digits and number
+characters, so `10` is never found inside `10857` or `10` plus a superscript.
 **Date order:** English text is read month first (`05/06/2024` is 6 May) and Polish text day first; the other order is accepted
 only when the preferred one is not a real date (`13/05/2024`). A sentence that writes a date in the other order than its
 language uses is marked UNSUPPORTED even when it is right: write `12 March 2024`.
@@ -537,7 +539,7 @@ cases of the store, the research engine and the answer gate, plus 28 regression 
 `python -m pytest -q tests/research tests/reach` runs just those; `python -m unittest discover -s tests/research` runs the first group
 with unittest. The catch rate above comes from `python tests/research/catch_rate.py`.
 
-The whole suite is 1631 tests (`python -m pytest --collect-only -q` prints the number); a test pins this sentence to the collected count.
+The whole suite is 1717 tests (`python -m pytest --collect-only -q` prints the number); a test pins this sentence to the collected count.
 On the Windows development machine every one passes except the skips (tests that need an optional tool, another operating system or a
 symbolic-link right): 17 at the time of writing.
 

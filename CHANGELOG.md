@@ -217,6 +217,18 @@ Fixed
   (to another host, another scheme, a www. name, or another path) means the rules could not be checked (`ROBOTS_UNCHECKED`).
 - Readers: the page title is part of the text read for a bot check on an error page (a 404 or 410 whose title says "Just a moment..."
   is `PLATFORM_BLOCKED`), and a title that is never closed ends after 200 characters instead of swallowing the page.
+- Answer gate: before numbers are read, and before the injection scan, every format character, every control character except tab and
+  newline (NUL included) and the combining grapheme joiner are removed from the sentence and from the span, so none of them can split a
+  number (`10` plus a joiner plus a subscript is one number) or hide an instruction. Digits that run into a number character (`10` in
+  `10` plus a superscript, `1` in `1` plus a half sign) are part of a longer number and are never a number of their own.
+- Answer gate: a question that carries any citation marker, a malformed one included, is judged like any cited sentence (UNSUPPORTED at G3
+  when the marker is malformed); only a question with no marker, name, number or date is still NON-FACTUAL.
+- robots.txt, readers: an answer to the robots.txt request that came from any other address than the one asked (another host, scheme,
+  port, path or query) means the rules could not be checked (`ROBOTS_UNCHECKED`) whatever its status, 4xx included, and is not kept for
+  the origin; only a 4xx from the robots.txt address itself is "no rules".
+- Readers: a title is taken as closed only by an end tag a parser honours (`</title>`, not `</title` or `</titlefoo>`), and the text of a
+  title that was never closed is read with the text of the page for every bot-check and sign-in check, though it is shown as the title.
+- Account check: a sign-in message under a key that the JSON answer repeats is found whichever of the repeated values holds it.
 
 Tests
 
