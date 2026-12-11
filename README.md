@@ -443,8 +443,8 @@ page (`OK`).
 4xx range (401, 403, 404, 410 ...) means the site has no rules and the page is read; a 5xx answer, an unreachable file or a redirect to
 another host means the rules are unknown, so the page is **not** fetched and the result is `ROBOTS_UNCHECKED` ("could not read robots.txt,
 assumed disallowed"), which is not a statement by the site and never `NOT_FOUND`; a rule that disallows the path is
-`DISALLOWED_BY_ROBOTS`. A file is read up to 512,000 bytes (RFC 9309 asks for at least 500 KiB) and parsed as far as it goes; a rule cut in
-the middle of a line is dropped. A 429 on a reader is a rate limit and stops the call. The opt-out is a command-line option for one call:
+`DISALLOWED_BY_ROBOTS`. A file is read up to 512,000 bytes (RFC 9309 asks for at least 500 KiB); a longer one is cut, and a cut file is
+`ROBOTS_UNCHECKED` (the rules of the part that was not read are not guessed). A 429 on a reader is a rate limit and stops the call. The opt-out is a command-line option for one call:
 `read --ignore-robots web URL` (before the reader name) and `research fetch --ignore-robots`; both print a note, and no MCP tool has
 such an argument. **The post reader of `check` is exempt on purpose**: it opens the one post address you pasted, as a person's browser
 would, and is not crawling a site; a robots.txt rule about crawlers is not a rule about that. (`research search` asks your own search

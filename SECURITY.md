@@ -46,7 +46,7 @@ personal data in a report.
   sends the address you read to a third party; it is never tried after a block, a login or a robots refusal.
 - **robots.txt** is read by `read web`, `read feed` and `research fetch` under one rule (RFC 9309, `smbf_robots.py`): a 4xx answer means no
   rules; a 5xx answer, an unreachable file or an off-host redirect means the page is not fetched (`ROBOTS_UNCHECKED`, "assumed
-  disallowed", not a statement by the site); a long file is parsed as far as the 512,000-byte read limit. `--ignore-robots` (for
+  disallowed", not a statement by the site); a file longer than the 512,000-byte read limit is cut and read as "could not check" (its rules are not guessed). `--ignore-robots` (for
   `read` and for `research fetch`) is a command-line option only; no MCP argument turns it on. The post reader of `check` does not read
   robots.txt, by decision: it opens the one post address the user pasted, like a browser, and does not crawl.
 - **Stealth mode (opt-in).** The impersonation tier checks the address right before each request. The headless-browser tier

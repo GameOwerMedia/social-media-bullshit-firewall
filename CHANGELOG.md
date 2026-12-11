@@ -81,8 +81,8 @@ Fixed
   "HTTP Error 429" or "too many requests", not as part of a video id.
 - robots.txt, one policy (RFC 9309, `smbf_robots.py`) for `read web`, `read feed` and `research fetch`: a 4xx answer is "no rules";
   a 5xx answer, an unreachable file or an off-host redirect means the page is not fetched and the result is the new status
-  `ROBOTS_UNCHECKED` ("could not read robots.txt, assumed disallowed"), never "the site disallows" and never NOT_FOUND; a long file is
-  parsed as far as 512,000 bytes and a rule cut in the middle is dropped. `read --ignore-robots` and `research fetch
+  `ROBOTS_UNCHECKED` ("could not read robots.txt, assumed disallowed"), never "the site disallows" and never NOT_FOUND; a file
+  longer than 512,000 bytes is cut and read as "could not check". `read --ignore-robots` and `research fetch
   --ignore-robots` skip the check for one call; they exist on the command line only, not over MCP. The post reader of `check`
   opens the one pasted address like a browser and does not read robots.txt, by decision.
 - `handle check` refuses a repeated `--name` (BAD_NAME) and a repeated `--purpose` (PURPOSE_REFUSED) with exit 2 before any request instead of checking the last one.
@@ -177,6 +177,31 @@ Fixed
 - Readers: a long page whose title is a bot check is `PLATFORM_BLOCKED`, a redirect to `login.php` is `LOGIN_REQUIRED`, a rate-limit
   reset header that is not a date no longer ends the call with an internal error, and the yt-dlp output is read back with a size
   limit from a file in the private folder, not held whole in memory (more than the limit is `UPSTREAM_BROKEN`).
+- A name that cannot be judged is never handed to the archive service or the reader proxy: a lookup that timed out, was refused because
+  too many were waiting, failed for any reason other than "this name does not exist", returned no address, or a host name that cannot be
+  encoded is refused (REFUSED_BY_GUARD, or BAD_INPUT for the unusable name). Only a name that definitely does not exist may still go to the
+  archive (a dead site is what an archive is for); it is never fetched directly. A redirect to another scheme or to an address with
+  credentials is BAD_INPUT, a downgrade from https to http stays a refusal.
+- A body that ends because the deadline shut the connection is a timeout, not a short but finished body, so a robots.txt that was
+  cut by the deadline can no longer be read as "allow everything".
+- A robots.txt cut at the read limit is read as "could not check" (`ROBOTS_UNCHECKED`) instead of guessing the rules of the part that
+  was not read. A robots.txt read that ran out of the page's deadline is not kept for the origin, so the next page asks again.
+- A running mark of a query is removed only by the call that set it, so a call that ran too long cannot clear the mark of the one that
+  took the text over. `research fetch` exits with 2 when every address was bad input.
+- Account check: a field compared with the queried name (`equals_name`) is compared before any other test, and a positive marker (a field
+  or a text) that never looks for the queried name is refused when the rules are loaded, also inside `any_of` and `all_of` groups, unless
+  another member of the same `all_of` group compares it. A sign-in message anywhere in a JSON answer (any key, nested lists included) is
+  LOGIN_REQUIRED, never EXISTS or NOT_FOUND. The Telegram rule now also requires the queried name in the page.
+- Readers: text inside `noscript` counts as visible text for a bot check, the first title of a page is its title (an `svg` title does not
+  join it), a 404 or 410 stays a missing page unless it says a plain bot-check sentence, a script file name never makes a bot check, the
+  third-party reader proxy gets a deadline of its own after a direct fetch that used up its own, and a redirect to an address that is not
+  an http or https address is BAD_INPUT.
+- A child's stderr is measured again after it exits, so a child that wrote too much and ended inside one poll is not a success.
+- A run file is read only when it opens as a regular file (checked on the opened handle), and a look-alike that Unicode compatibility
+  turns into an apostrophe (the fullwidth apostrophe) joins two letters like the ASCII one.
+- Answer gate: any Unicode digit or number character (also a roman numeral) makes a sentence factual, and a number written with such a
+  character must stand in the cited span as a whole token written the same way (a superscript eight after 10 is not 108, a half sign is
+  not 1/2); a short declarative sentence in quotes or brackets is still a claim under `--strict-untagged`.
 
 Tests
 
