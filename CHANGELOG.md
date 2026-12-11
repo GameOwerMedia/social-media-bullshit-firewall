@@ -138,6 +138,11 @@ Security (from the independent audit of 2026-12-10)
 
 Fixed
 
+- BURST and the repost and coordination signals (REPOST, COPYPASTA, COORDINATED_TEXT, COORDINATED_LINK, CROSS_POST) count accounts by their canonical handle (surrounding
+  whitespace stripped, one leading `@` dropped, case folded), so one account written as `alice`, `Alice ` and `@ALICE` is one account and cannot make a burst or a coordination lead.
+- The ads module: a negated disclosure ("not #ad", "no #ad", "not gifted", "isn't sponsored by", "not a paid partnership") is no longer read as a disclosure, so the hidden
+  sponsorship rule still applies to such a post.
+- The guru `domains` block list (shared source, change 2) holds only valid public domain names: no IP literals, empty labels, underscores or single-label hosts; non-ASCII names are written in IDNA.
 - The help of `research evidence --items` (and of `research plan --plan`, `research results --results`, `gate --verdicts`, `--judge-a`, `--judge-b`
   and the other options that read a JSON file) says it takes a path to a JSON file; passing the JSON inline gave "cannot read".
 - A fetch of a URL with non-ASCII characters in the path or query no longer crashes (percent-encoded before the request).

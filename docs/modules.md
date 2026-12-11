@@ -68,7 +68,7 @@ BLOCKED_BY_SITE**: it asks for a login, so nothing is fetched; paste the text. I
 `company_domain`, `sender_email`, `engagement {sample_comments}`, `url`. An honest recruiter can match one hint and a scam can match none.
 
 ### ads and reviews (thin on purpose)
-`ads`: hidden sponsorship (a code, "link in bio", an affiliate link, with no disclosure) and fake urgency (a countdown that resets between
+`ads`: hidden sponsorship (a code, "link in bio", an affiliate link, with no disclosure; a negated one such as "not #ad" or "not gifted" is not a disclosure) and fake urgency (a countdown that resets between
 two looks). `reviews`: the wording of a review reads like a template, capped at 0.40. They have two plain rules each because the full
 analysis of advertising and reviews (celebrity deepfake ads, health promises, review rings and reviewers) is the job of the sister tool
 SPBF; these modules say so in their limits. Inputs: `text`, `links`, `disclosed`, `timer_observations` / `text`, `reviews [{id, text}]`.
@@ -105,7 +105,7 @@ recycled course content, testimonials (duplicates, templates, one student under 
 scarcity, funnel mechanics (order bump, trial to subscription, cancellation friction, an impossible refund condition) and the business
 model (affiliate resources sold as a course). It also builds a **local block list** of the funnel's domains for the user's own screen
 (`smbf.py guru --input funnel.json --blocklist-format domains|ublock|txt`): nothing is reported, blocked or sent anywhere, and a platform
-or a person's account is never put on it. There is no "guru level": it adds evidence and the level is the report's. Shared source.
+or a person's account is never put on it. The `domains` format lists only valid public domain names (no IP literal, no empty label, no underscore, IDNA for non-ASCII names). There is no "guru level": it adds evidence and the level is the report's. Shared source.
 
 ### deepfake (skeleton)
 Registered and honest: it returns `SKIPPED` with "not implemented in 0.3.0", lists what is planned (pixel and frame detectors, audio
