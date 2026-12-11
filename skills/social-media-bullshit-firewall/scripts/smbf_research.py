@@ -171,7 +171,8 @@ class HttpResponse:
 
 
 MAX_REDIRECTS = 5
-INFLIGHT_SECONDS = 180      # a query that has been "being run" for longer than this was abandoned (its process died)
+PAGE_DEADLINE = 60.0        # one page fetch: robots.txt reads, redirect hops and body reads together
+INFLIGHT_SECONDS = 180     # a query that has been "being run" for longer than this was abandoned (its process died)
 
 
 def guarded_get(url: str, timeout: float = 20, max_bytes: int = MAX_RAW_BYTES, max_redirects: int = MAX_REDIRECTS,
@@ -878,6 +879,21 @@ class Engine:
         self.clock = clock
         self.ignore_robots = bool(ignore_robots)   # command line only (research fetch --ignore-robots); the MCP server never sets it
         self._robots: dict[str, tuple] = {}        # origin -> ("REFUSED", message) or (status, text, cut): the answer, not the verdict
+        self._page_t0: float | None = None         # set while one page is being fetched: its robots.txt reads and hops share one deadline
+        try:
+            self._takes_deadline = "deadline" in inspect.signature(http_get).parameters
+        except (TypeError, ValueError):
+            self._takes_deadline = False
+
+    def _call(self, url: str, **kw):
+        """One request of a page fetch. A fetcher that takes ``deadline`` is given the time that is left of the page's overall
+        deadline, so the robots.txt reads and the redirect hops of one page share it instead of each starting a new one."""
+        if self._page_t0 is not None and self._takes_deadline:
+            left = PAGE_DEADLINE - (time.monotonic() - self._page_t0)
+            if left <= 0:
+                raise FetchError("the overall deadline of this page fetch has passed", "TIMEOUT")
+            kw["deadline"] = left
+        return self.http_get(url, **kw)
 
     # ---- budgets and stop
     def _budget_check(self, kind: str, spend: str | None = None) -> dict:
@@ -1025,7 +1041,7 @@ class Engine:
             self._budget_check("fetch", spend="robots")
             status, text, cut = None, None, False
             try:
-                resp = _coerce_response(self.http_get(robots), robots)
+                resp = _coerce_response(self._call(robots), robots)
                 if urllib.parse.urlsplit(resp.url or robots).netloc.lower() == host:     # an answer from another host is no answer
                     status = resp.status
                     cut = resp.truncated or len(resp.body) > smbf_robots.READ_LIMIT
@@ -1062,12 +1078,12 @@ class Engine:
         except (TypeError, ValueError):
             takes = False
         if not takes:
-            return _coerce_response(self.http_get(url), url), None, False
+            return _coerce_response(self._call(url), url), None, False
         current = url
         for hop in range(MAX_REDIRECTS + 1):
             if hop:
                 self._budget_check("fetch", spend="fetches")           # every further request is a fetch
-            resp = _coerce_response(self.http_get(current, follow_redirects=False), current)
+            resp = _coerce_response(self._call(current, follow_redirects=False), current)
             where = resp.headers.get("location")
             if not (resp.status in (301, 302, 303, 307, 308) and where):
                 return resp, None, True
@@ -1086,7 +1102,15 @@ class Engine:
 
     def fetch(self, url: str, subq: str | None = None, kind: str = "") -> dict:
         """Fetch one URL through http_get, extract, scan, store. Returns {"source": "S3", ...} or
-        {"refused"/"failed": reason}. A page already stored under the same canonical URL is not fetched twice."""
+        {"refused"/"failed": reason}. A page already stored under the same canonical URL is not fetched twice. The robots.txt
+        reads, every redirect hop and every body read of the page share one overall deadline (PAGE_DEADLINE)."""
+        self._page_t0 = time.monotonic()
+        try:
+            return self._fetch(url, subq, kind)
+        finally:
+            self._page_t0 = None
+
+    def _fetch(self, url: str, subq: str | None, kind: str) -> dict:
         if self.http_get is None:
             raise ResearchError("no http_get callable")
         why = url_problem(url)

@@ -170,6 +170,38 @@ def test_the_default_fetcher_can_be_told_not_to_follow(monkeypatch):
 # ---- two writers of one run folder
 
 
+class Timed:
+    """A hop-wise fetcher that takes a deadline and uses up fake time on every request."""
+
+    def __init__(self, clock, step, pages):
+        self.clock, self.step, self.pages, self.calls = clock, step, pages, []
+
+    def __call__(self, url, follow_redirects=True, deadline=None):
+        self.calls.append((url, deadline))
+        self.clock[0] += self.step
+        status, headers, body = self.pages.get(url, (404, {}, b""))
+        return {"status": status, "headers": headers, "url": url, "body": body}
+
+
+def test_the_robots_read_and_every_hop_of_one_page_share_one_deadline(tmp_path, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(cr.time, "monotonic", lambda: now[0])
+    html = {"content-type": "text/html"}
+    pages = {"https://a.example/robots.txt": (404, {}, b""), "https://a.example/one": (302, {"location": "/two"}, b""),
+             "https://a.example/two": (200, html, page())}
+    net = Timed(now, 10, pages)
+    eng, st = engine(tmp_path, net)
+    assert "source" in eng.fetch("https://a.example/one")
+    asked = [d for _, d in net.calls]
+    assert [u for u, _ in net.calls] == ["https://a.example/robots.txt", "https://a.example/one", "https://a.example/two"]
+    assert asked == [60.0, 50.0, 40.0]                       # each request gets what is left, never a new 60 seconds
+    net = Timed(now, 35, pages)
+    eng, st = engine(tmp_path / "second", net)
+    out = eng.fetch("https://a.example/one")
+    assert [u for u, _ in net.calls] == ["https://a.example/robots.txt", "https://a.example/one"] and "failed" in out and "deadline" in out["failed"]
+    assert eng._page_t0 is None
+
+
 def test_a_budget_counter_and_the_id_counter_of_two_processes_do_not_undo_each_other(tmp_path):
     root = tmp_path / "run"
     cs.RunStore.create(root, "A question?")
