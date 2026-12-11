@@ -369,7 +369,7 @@ def scan_injection(text: str) -> list[dict]:
 
     def run_rules(view: str, starts: list[int] | None = None, ends: list[int] | None = None) -> None:
         for rule, rx in _INJECTION_RULES:
-            for m in rx.finditer(view):
+            for count, m in enumerate(rx.finditer(view), 1):
                 a = view.rfind("\n", 0, m.start()) + 1
                 b = view.find("\n", m.end())
                 b = len(view) if b < 0 else b
@@ -377,9 +377,10 @@ def scan_injection(text: str) -> list[dict]:
                     a, b = max(a, m.start() - 300), min(b, m.end() + 300)
                 if starts is not None:
                     a, b = starts[a], ends[b - 1]
-                hits.append((a, b, rule))
-                if len(hits) > 200:
+                if count > 200:                       # too many to list: the rest of the text cannot be cited
+                    hits.append((a, len(text), rule))
                     break
+                hits.append((a, b, rule))
 
     run_rules(head)
     if not (head.isascii() and "-\n" not in head):        # plain ASCII with no line-break hyphen reads the same either way
@@ -389,10 +390,11 @@ def scan_injection(text: str) -> list[dict]:
             if view not in seen:
                 seen.add(view)
                 run_rules(view, starts, ends)
-    for m in _INVISIBLE.finditer(text[:MAX_TEXT_CHARS]):
-        hits.append((max(0, m.start() - 20), min(len(text), m.end() + 20), "invisible-characters"))
-        if len(hits) > 400:
+    for count, m in enumerate(_INVISIBLE.finditer(text[:MAX_TEXT_CHARS]), 1):
+        if count > 200:
+            hits.append((max(0, m.start() - 20), len(text), "invisible-characters"))
             break
+        hits.append((max(0, m.start() - 20), min(len(text), m.end() + 20), "invisible-characters"))
     hits.sort()
     merged: list[dict] = []
     for a, b, rule in hits:
