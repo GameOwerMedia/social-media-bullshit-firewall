@@ -21,6 +21,8 @@ MODULE = "ads"
 SOURCE_VERSION = "1"
 DISCLOSURE = re.compile(r"#ad\b|#sponsored|#gifted|#paidpartnership|#reklama\b|#współpraca|paid partnership|sponsored (?:post|by|content)|"
                         r"post sponsorowany|współpraca (?:reklamowa|płatna|z marka)|in partnership with|\bad\b:|\bgifted\b", re.I)
+# a disclosure word that follows a negation ("not #ad", "no #ad", "not gifted", "isn't sponsored by", "not a paid partnership") is the opposite of a disclosure
+NEGATED = re.compile(r"(?:\b(?:not|no|never|without)|n['\u2019]t)(?:\s+(?:an?|the|really|actually|even|just|being|been|is|was))*\s*$", re.I)
 COMMERCIAL = (
     ("an affiliate or discount code", re.compile(r"\b(?:use|with|my) (?:the )?(?:code|promo|coupon)\b.{0,30}|\bcode:?\s?[A-Z0-9]{4,12}\b|\b\d{1,2}% off\b|kod rabatowy", re.I), 0.25),
     ("'link in bio' or 'link in comments'", re.compile(r"\blink in (?:my )?(?:bio|comments|profile)\b|\bswipe up\b|\bshop (?:now|the link)\b", re.I), 0.20),
@@ -32,6 +34,11 @@ URGENCY = (
     ("'only N left'", re.compile(r"\bonly (?:\d+|one|two|three|four|five) (?:left|remaining|spots?|pieces?|units?)\b|\blast (?:\d+|few) (?:left|spots?|units?)\b|\bselling out fast\b", re.I), 0.30),
     ("'today only'", re.compile(r"\btoday only\b|\bflash sale\b|\blimited[- ]time (?:offer|deal)\b", re.I), 0.20),
 )
+
+
+def _disclosed(text: str) -> bool:
+    """True when the text holds a disclosure word that no negation stands right in front of."""
+    return any(not NEGATED.search(text[max(0, m.start() - 40):m.start()]) for m in DISCLOSURE.finditer(text))
 
 
 def _time(x):
@@ -61,7 +68,7 @@ def run(inputs: dict | None, ctx: dict | None = None) -> dict:
     if not (text or links or obs):
         return no_input(MODULE, "give the text of the post, its links, or two looks at a countdown (timer_observations)", {"source_version": SOURCE_VERSION})
     signals = []
-    disclosed = bool(inputs.get("disclosed")) or bool(DISCLOSURE.search(text))
+    disclosed = bool(inputs.get("disclosed")) or _disclosed(text)
     marks = []
     for name, rx, w in COMMERCIAL:
         h = find(rx, text, 1)

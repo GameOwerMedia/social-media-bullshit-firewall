@@ -34,6 +34,35 @@ def test_ads_a_disclosed_post_is_not_hidden_sponsorship():
     assert "HIDDEN_SPONSORSHIP" not in kinds(res) and res["data"]["disclosure_found"]
 
 
+NEGATED_DISCLOSURES = ["Not #ad, not gifted: obsessed with @glowbrand. Use code SAM10, link in bio.",
+                       "Obsessed with @glowbrand serum, not an ad. Use code SAM10, link in bio.",
+                       "This is no #ad. Obsessed with @glowbrand. Use code SAM10.",
+                       "Love @glowbrand, it is not sponsored by anyone. Use code SAM10, link in bio.",
+                       "Love @glowbrand, it isn't sponsored by them. Use code SAM10, link in bio.",
+                       "Love @glowbrand, it isn\u2019t sponsored by them. Use code SAM10, link in bio.",
+                       "Love @glowbrand, this was not gifted. Use code SAM10, link in bio.",
+                       "Love @glowbrand, I was not paid. Use code SAM10, link in bio.",
+                       "Love @glowbrand, not a paid partnership. Use code SAM10, link in bio.",
+                       "Love @glowbrand #notanad. Use code SAM10, link in bio."]
+
+
+def test_ads_a_negated_disclosure_is_not_a_disclosure():
+    for text in NEGATED_DISCLOSURES:
+        res = run("ads", {"text": text})
+        assert res["data"]["disclosure_found"] is False, text
+        assert "HIDDEN_SPONSORSHIP" in kinds(res), text
+
+
+def test_ads_a_real_disclosure_next_to_a_negation_still_counts():
+    for text in ["Not an ad? Well, #ad. Obsessed with @glowbrand. Use code SAM10, link in bio.",
+                 "No problem, #ad. Obsessed with @glowbrand. Use code SAM10, link in bio.",
+                 "Not only gifted but #sponsored. Obsessed with @glowbrand. Use code SAM10, link in bio.",
+                 "Obsessed with @glowbrand. Use code SAM10, link in bio. #ad"]:
+        res = run("ads", {"text": text})
+        assert res["data"]["disclosure_found"] is True and "HIDDEN_SPONSORSHIP" not in kinds(res), text
+    assert run("ads", {"text": NEGATED_DISCLOSURES[0], "disclosed": True})["data"]["disclosure_found"] is True
+
+
 def test_ads_a_plain_sentence_is_left_alone():
     assert run("ads", {"text": "Our shop opens at 9 on Monday. Welcome."})["signals"] == []
 
