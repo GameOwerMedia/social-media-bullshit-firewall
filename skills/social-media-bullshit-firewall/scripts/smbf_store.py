@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -194,6 +195,12 @@ _JOINERS = {chr(cp) for cp, mapped in _QUOTE_MAP.items() if mapped in ("'", "-")
 _JOINERS -= {"–", "—"}
 
 
+def _joins(ch: str) -> bool:
+    """True when the original character joins two letters: it is in the quote map as an apostrophe or hyphen, or Unicode
+    compatibility turns it into one (the fullwidth apostrophe)."""
+    return ch in _JOINERS or (ch not in "–—" and unicodedata.normalize("NFKC", ch) in ("'", "-"))
+
+
 def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
     """Locate span inside text after normalisation. Returns the half-open range in the ORIGINAL text, or None.
     Tries the line-break-hyphenation-healed form first, then the form with those hyphens kept. A match must start and
@@ -211,13 +218,13 @@ def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
                 break
             end = k + len(ns)
             left_ok = not _is_word(ns[0]) or k == 0 or not _is_word(nt[k - 1])
-            if left_ok and _is_word(ns[0]) and k >= 2 and text[starts[k - 1]] in _JOINERS and _is_word(nt[k - 2]):
+            if left_ok and _is_word(ns[0]) and k >= 2 and _joins(text[starts[k - 1]]) and _is_word(nt[k - 2]):
                 left_ok = False
             right_ok = not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])
-            if (right_ok and len(ns) >= 2 and end < len(nt) and text[starts[end - 1]] in _JOINERS
+            if (right_ok and len(ns) >= 2 and end < len(nt) and _joins(text[starts[end - 1]])
                     and _is_word(ns[-2]) and _is_word(nt[end])):
                 right_ok = False
-            if (right_ok and _is_word(ns[-1]) and end + 1 < len(nt) and text[starts[end]] in _JOINERS
+            if (right_ok and _is_word(ns[-1]) and end + 1 < len(nt) and _joins(text[starts[end]])
                     and _is_word(nt[end + 1])):
                 right_ok = False
             if left_ok and right_ok:
@@ -227,6 +234,16 @@ def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
 
 
 # --------------------------------------------------------------------------- file helpers
+
+
+def _read_regular(p: Path, cap: int) -> bytes:
+    """At most cap + 1 bytes of a regular file. The kind of file is checked on the opened handle, so a pipe or a device that
+    was put in the place of a file of the run cannot block the read or feed it; it is refused."""
+    fd = os.open(p, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise StoreError(f"{p.name} is not a regular file")
+        return fh.read(cap + 1)
 
 
 def _is_reparse(p: Path) -> bool:
@@ -449,7 +466,7 @@ class RunStore:
                 size = p.stat().st_size
                 if size > MAX_JSON_BYTES:
                     raise StoreError(f"{'/'.join(parts)} is larger than the {MAX_JSON_BYTES} byte cap")
-                return json.loads(p.read_text(encoding="utf-8"))
+                return json.loads(_read_regular(p, MAX_JSON_BYTES).decode("utf-8"))
             except PermissionError:
                 # On Windows a file that another process is replacing right now cannot be opened for a moment: the same short
                 # wait as the write side (atomic_write), then a clean error.
@@ -611,7 +628,7 @@ class RunStore:
         self._check_sid(sid)
         p = self.path("sources", sid, "text.txt")
         try:
-            data = p.read_bytes()
+            data = _read_regular(p, MAX_TEXT_CHARS * 4)
         except OSError:
             raise StoreError(f"source {sid} has no stored text") from None
         if len(data) > MAX_TEXT_CHARS * 4:

@@ -75,17 +75,17 @@ def test_look_alike_apostrophes_and_hyphens_join_two_letters_on_both_sides_of_a_
 
 
 def _busy_reads(monkeypatch, failures):
-    real = Path.read_text
+    real = cs._read_regular
     state = {"left": failures, "calls": 0}
 
-    def read_text(self, *a, **k):
-        if self.name == "run.json":
+    def read_regular(path, cap):
+        if path.name == "run.json":
             state["calls"] += 1
             if state["left"] > 0:
                 state["left"] -= 1
                 raise PermissionError(13, "the file is being replaced")
-        return real(self, *a, **k)
-    monkeypatch.setattr(Path, "read_text", read_text)
+        return real(path, cap)
+    monkeypatch.setattr(cs, "_read_regular", read_regular)
     monkeypatch.setattr(time, "sleep", lambda s: None)
     return state
 
@@ -103,3 +103,33 @@ def test_a_run_file_that_stays_unreadable_is_a_clean_error(tmp_path, monkeypatch
     with pytest.raises(cs.StoreError, match="cannot be read"):
         st.meta()
     assert state["calls"] <= cs.READ_ATTEMPTS
+
+
+def test_a_fullwidth_apostrophe_joins_two_letters_like_the_ascii_one():
+    for mark in ("\uff07",):                                  # Unicode compatibility turns it into a plain apostrophe
+        text = f"the observers don{mark}t dispute this measured result"
+        assert cs.find_verbatim(text, "the observers don") is None
+        assert cs.find_verbatim(text, "t dispute this measured") is None
+        assert cs.find_verbatim(text, "dispute this measured result") is not None
+    text = "the club will re\uff0dsign the player next season"      # the fullwidth hyphen
+    assert cs.find_verbatim(text, "the club will re") is None and cs.find_verbatim(text, "sign the player next") is None
+
+
+def test_a_file_of_the_run_that_is_not_a_regular_file_is_refused_after_it_is_opened(tmp_path, monkeypatch):
+    import stat as st_mod
+    st = cs.RunStore.create(tmp_path / "run", "A question?")
+    class Pipe:
+        st_mode = st_mod.S_IFIFO | 0o600
+
+    monkeypatch.setattr(cs.os, "fstat", lambda fd: Pipe())
+    with pytest.raises(cs.StoreError, match="not a regular file"):
+        st.read_json("run.json")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a named pipe")
+def test_a_named_pipe_in_the_place_of_a_run_file_does_not_block_the_read(tmp_path):
+    st = cs.RunStore.create(tmp_path / "run", "A question?")
+    (tmp_path / "run" / "run.json").unlink()
+    os.mkfifo(tmp_path / "run" / "run.json")
+    with pytest.raises(cs.StoreError, match="not a regular file"):
+        st.read_json("run.json")
