@@ -259,7 +259,9 @@ class GateRegressionTests(unittest.TestCase):
             e1 = eng.add_evidence(s_b, "c", "Beta orchard revenue was 10 million dollars in 2024.", "Q1")
             e2 = eng.add_evidence(s_blog, "c", "Beta orchard revenue was 10 million dollars in 2024.", "Q1")
             out = smbf_gate.run_gate(st, f"Beta orchard revenue was 10 million dollars in 2024. [{s_b}:{e1['id']}] [{s_blog}:{e2['id']}]")
-            self.assertEqual(out["sentences"][0]["label"], "SUPPORTED-BY-SPAN")
+            # the clusters file keeps the outlet apart (asserted above), but the independence count over origins ties the publisher
+            # to the copy of its story: the sentence rests on one origin
+            self.assertEqual(out["sentences"][0]["label"], "SINGLE-SOURCE")
 
     # IP literals stay full addresses in publisher()
     def test_publisher_ip_address(self):
