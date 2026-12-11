@@ -29,6 +29,14 @@ Added
 
 Changed
 
+- The answer gate says what it did not check. A sentence with no citation, number, date, name or tag keeps the label NON-FACTUAL, but its
+  result now has `checked: false` and the flag "not checked: no citation, number, date, name or tag"; the header and the JSON summary count
+  such sentences (`unchecked_untagged`), the text header prints "Not checked (no citation or tag): N." (with a hint to use
+  `--strict-untagged` when N is above zero), a gated report adds the counts of its claims, and `render` shows the line in English and Polish.
+  Questions, tagged sentences, abstention lines and short lines are `checked: false` but are not counted. `--strict-untagged` is now on the
+  command line (`smbf.py gate`) with a help text, and the MCP tool `gate` takes it as a boolean `strict_untagged` (default false); with it
+  every untagged declarative sentence without a citation is UNSUPPORTED at G2. The skill's own workflow (SKILL.md) runs the gate with it and
+  tags opinion and summary sentences; the README and the limits document state that without it such a sentence is not checked.
 - One fetcher, one address guard: `check`, the research engine, the readers, the name check and the rating's public APIs all
   go through `smbf_netfetch.py` on `smbf_net.py` (ports 80 and 443 only, no URL credentials, GET and HEAD, an overall deadline,
   every redirect hop checked). The core modules' own second guard was removed. Plain http clips, odd ports and environment
@@ -36,6 +44,8 @@ Changed
 
 Fixed
 
+- The help of `research evidence --items` (and of `research plan --plan`, `research results --results`, `gate --verdicts`, `--judge-a`, `--judge-b`
+  and the other options that read a JSON file) says it takes a path to a JSON file; passing the JSON inline gave "cannot read".
 - A fetch of a URL with non-ASCII characters in the path or query no longer crashes (percent-encoded before the request).
 - The sentence count of a gated report no longer includes the headings the report glue adds around each rationale.
 - Answer gate, sentences that used to pass: a claim in a heading or after an unclosed code fence; a short sentence with a number

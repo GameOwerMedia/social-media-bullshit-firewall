@@ -160,6 +160,15 @@ sentence phrased as current gets the date of its source. A sentence that fails i
 (`--strict` removes it), the report prints the counts per label as "Answer gate", and verdicts whose rationale has no surviving
 sentence are listed. The gate never changes a verdict.
 
+**Without `--strict-untagged`, a sentence with no citation, number, date, name or tag is not checked.** It keeps the label `NON-FACTUAL`,
+its result says `checked: false` and `not checked: no citation, number, date, name or tag`, and the header counts such sentences
+(`Not checked (no citation or tag): N` in the text, `unchecked_untagged` in the JSON; above zero the header says how to turn the check on).
+A plain claim like "The company went bankrupt." or "The vaccine causes infertility." falls in this group. Questions, tagged sentences,
+abstention lines and very short lines are also `checked: false` but are not counted: they are not claims. `--strict-untagged` (the MCP tool
+`gate` has `strict_untagged`) requires a citation or a tag on every sentence: an untagged declarative sentence without a citation is
+`UNSUPPORTED` at G2, and only questions, tagged sentences and abstention lines stay out of the check. The skill's own workflow runs the gate
+with it; tag your opinion and summary sentences `[opinion]` or `[summary]`.
+
 Details that decide what passes: headings, fenced code, image alt text, very short sentences and sentences that mention "not
 found in the fetched sources" are checked like any other sentence when they carry a number, a date, a name or a citation; a name is
 matched as a whole word (or the same word with a short ending), not by its first letters; a negation must sit on the same word in
@@ -201,6 +210,7 @@ The first gate command prints a JSON record and writes the note below to `demo-g
 
 ```text
 > Answer gate: 3 sentences checked, 2 factual. Supported by span: 0. Single source: 1. Unsupported: 1 (marked). Contested: 0. Non-factual: 1.
+> Not checked (no citation or tag): 0.
 > First failing gate: G5 1, G6 1.
 > Entailment not checked.
 > This gate reduces unsupported sentences and reports how many it removed or marked. It does not prove that the sources are right, that the reasoning between them is sound, or that no contrary evidence exists.
@@ -496,7 +506,7 @@ switched on only by `SMBF_STEALTH=1` in the server's environment. Details: docs/
 | `smbf.py signals` | AI text, AI media, spam, bot, repost and coordination signals |
 | `smbf.py domains <url or domain>` | RDAP, DNS, hosting and redirects of a linked domain |
 | `smbf.py research init\|plan\|results\|search\|fetch\|add-text\|tag\|read\|evidence\|gaps\|stop\|next-round\|status --run DIR` | deep research: you plan, search and read; the engine stores, checks quotes, finds copies, counts gaps |
-| `smbf.py gate --run DIR (--report note.md \| --report-json report.json) [--strict]` | answer gate: failing sentences marked UNSUPPORTED (removed with `--strict`); `--judge-pack`, `--judge-a`, `--judge-b` for the entailment check |
+| `smbf.py gate --run DIR (--report note.md \| --report-json report.json) [--strict] [--strict-untagged]` | answer gate: failing sentences marked UNSUPPORTED (removed with `--strict`); `--strict-untagged` requires a citation or a tag on every sentence, without it an untagged, uncited sentence is not checked and only counted; `--judge-pack`, `--judge-a`, `--judge-b` for the entailment check |
 | `smbf.py handle check --name N --site ID --purpose P --acknowledge-opt-in` / `sites` / `doctor` | one exact account name on a few named public sites; evidence for one claim, never a people search |
 | `smbf.py read <source> ...` | public content as text: web, feed, github, youtube, wikipedia, wikidata, archive, mastodon, activitypub, bluesky, hackernews, doi |
 | `smbf.py handles <handle> --opt-in --public` | public handle lookup through maigret |

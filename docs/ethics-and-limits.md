@@ -63,6 +63,8 @@ data, never instructions. C2PA and EXIF fields can be stripped or forged; their 
 - RDAP data is often redacted; hosting tells where a site is served from, not who runs it.
 - No accuracy figure is claimed for verdicts. The answer gate reduces unsupported sentences and says how many it marked
   or removed; its measured catch rate (README) comes from fixtures written by the same author and is an upper bound.
+- Without `--strict-untagged`, the answer gate does not check a sentence that has no citation, number, date, name or tag: it keeps the
+  label NON-FACTUAL and the header only counts it ("Not checked (no citation or tag)"). The skill's own workflow turns the switch on.
 - The answer gate does not check entailment (that a passage really means what the sentence says) unless judges answered, and
   then only as well as the judges. It cannot see a wrong source that looks primary, evidence that was never fetched,
   cherry-picking, or a wrong conclusion drawn from a true quote that keeps every number, date, name and negation. Without the two judges it cannot see meaning at all (an antonym,

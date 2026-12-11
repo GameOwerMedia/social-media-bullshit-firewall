@@ -21,7 +21,7 @@ The report is a JSON object (`smbf.report/1`, checked by `smbf.py validate`) ren
 | `coordination[]` | `kind` (COORDINATED_TEXT, COORDINATED_LINK, BURST), `members` (2+), `confidence`, `evidence` |
 | `domains[]` | `domain`, `rdap`, `dns`, `hosting[]`, `redirects[]`, `flags`. Never a poster's IP |
 | `handles[]` | `handle`, `opt_in: true`, `public: true`, `sites_found[]` (site, url) |
-| `answer_gate` | optional, from `gate --report-json` or `research` plus `gate`: `schema` smbf.answer_gate/1, the `header` (sentence counts per label, first failing gate, `removed`, `marked`, the `entailment` line, source origins, the notice), the `mode` (mark or remove), the `run` it was checked against, `claims` (per claim: its sentences and labels), `sources` (what each cited id was) and the `unbacked_verdicts` (researched FACT claims whose rationale has no surviving sentence). It never changes a verdict. `judges` records how many answered and the mode (`cross-examination`, `single-family`, `single-judge` or `none`); one judge or two of one family are counted as one |
+| `answer_gate` | optional, from `gate --report-json` or `research` plus `gate`: `schema` smbf.answer_gate/1, the `header` (sentence counts per label, `unchecked_untagged` (sentences with no citation, number, date, name or tag that were not checked), first failing gate, `removed`, `marked`, the `entailment` line, source origins, the notice), the `mode` (mark or remove), the `run` it was checked against, `claims` (per claim: its sentences and labels), `sources` (what each cited id was) and the `unbacked_verdicts` (researched FACT claims whose rationale has no surviving sentence). It never changes a verdict. `judges` records how many answered and the mode (`cross-examination`, `single-family`, `single-judge` or `none`); one judge or two of one family are counted as one |
 | `red_flags[]` | instruction-like text found in the content |
 | `limitations[]` | what was not checked or could not be read |
 | `needs_human` | true when a person should decide before the report is used |
@@ -35,7 +35,7 @@ The report is a JSON object (`smbf.report/1`, checked by `smbf.py validate`) ren
 4. Per claim: quote, rationale, evidence with the number of independent origins, manipulation flags,
    fact-checkers, AI signals, hints.
    When the gate ran, the rationale carries its marks in place (`[UNSUPPORTED G#: reason]`, `[single source]`) and the section
-   "Answer gate" follows the claims: counts per label, the first failing gate, the entailment line and the sources cited.
+   "Answer gate" follows the claims: counts per label, the count of sentences that were not checked, the first failing gate, the entailment line and the sources cited.
 5. AI text signals and AI media signals (two sections, each with its own evidence and confidence), media files,
    the video teardown (when one ran; evidence, offline or ONLINE stated), the influencer rating (when asked; INFLUENCER RATING: N / 100 with coverage), account signals, coordination.
    A `Fetch` line under the subject says plainly `stealth: on` or `stealth: off` and names the backend.

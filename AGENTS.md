@@ -17,6 +17,7 @@ python skills/social-media-bullshit-firewall/scripts/smbf.py check --offline --t
 python skills/social-media-bullshit-firewall/scripts/smbf.py check "<post url>" --media photo.jpg --clip   # media evidence
 python skills/social-media-bullshit-firewall/scripts/smbf.py check "<post url>" --stealth                  # opt-in, only if the user asks
 python skills/social-media-bullshit-firewall/scripts/smbf.py teardown clip.mp4 --out job/                  # video teardown, offline, minutes of CPU
+python skills/social-media-bullshit-firewall/scripts/smbf.py gate --run RUN --report-json report.json --strict-untagged --out gated.json   # the answer gate (--strict removes UNSUPPORTED sentences); --strict-untagged requires a citation or an [opinion]/[summary] tag on every sentence, without it an untagged, uncited sentence is not checked and only counted
 python skills/social-media-bullshit-firewall/scripts/smbf.py check "<post url>" --clip --teardown          # the same inside a check
 ```
 
