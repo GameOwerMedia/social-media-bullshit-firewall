@@ -252,6 +252,41 @@ def test_burst_three_posts_a_slow_series_and_one_account_are_not_a_burst():
     assert "BURST" not in [c["kind"] for c in G.repost_signals(_series(5, 3, 1))["coordination"]]
 
 
+def _with_handles(handles, link=None):
+    posts = _series(len(handles), 3, 1)
+    for p, h in zip(posts, handles):
+        p["handle"] = h
+        if link:
+            p["links"] = [link]
+    return posts
+
+
+def _all_kinds(posts):
+    out = G.repost_signals(posts)
+    return [c["kind"] for c in out["account_signals"] + out["coordination"]]
+
+
+def test_one_account_written_in_different_case_spacing_or_with_an_at_sign_is_one_account():
+    one = _with_handles(["alice", "Alice", "alice ", "ALICE", "@alice", "\u00a0Alice\t"])
+    assert _all_kinds(one) == []
+    assert _all_kinds(_with_handles(["alice", "Alice", "alice ", "ALICE"])) == []
+    # the same text under the same account on two platforms stays a cross-post, never a burst or a coordination lead
+    two_platforms = _with_handles(["alice", "Alice", "@ALICE", " alice"])
+    two_platforms[0]["platform"] = "instagram"
+    assert _all_kinds(two_platforms) == ["CROSS_POST"]
+    # one account sharing one link five times is not COORDINATED_LINK
+    shared = _with_handles(["alice", "Alice", "@alice", "ALICE ", " alice"], link="https://example.com/offer")
+    assert "COORDINATED_LINK" not in _all_kinds(shared)
+
+
+def test_two_real_accounts_still_make_a_burst_whatever_their_spelling():
+    out = G.repost_signals(_with_handles(["alice", "Alice", "@Bob", "BOB "]))
+    burst = next(c for c in out["coordination"] if c["kind"] == "BURST")
+    assert "from 2 accounts" in burst["evidence"][0]
+    three = _with_handles(["alice", "Alice", "@Bob", "BOB ", "carol"])
+    assert "COPYPASTA" in _all_kinds(three) and "from 3 accounts" in next(c for c in G.repost_signals(three)["coordination"] if c["kind"] == "BURST")["evidence"][0]
+
+
 def test_burst_confidence_is_capped():
     out = G.repost_signals(_series(9, 2, 3))
     assert max(c["confidence"] for c in out["coordination"] if c["kind"] == "BURST") <= 0.8

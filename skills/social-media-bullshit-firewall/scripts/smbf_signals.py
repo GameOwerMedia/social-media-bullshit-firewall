@@ -188,6 +188,14 @@ def _member(p):
     return f"{p.get('platform', '?')}:@{p.get('handle', '?')}:{p.get('id', '?')}"
 
 
+def _account(p) -> str:
+    """The canonical handle of a post: surrounding whitespace stripped, one leading '@' dropped, case folded. Accounts
+    are compared by this, so 'Alice', ' alice ' and '@ALICE' are one account."""
+    h = p.get("handle")
+    h = ("" if h is None else str(h)).strip()
+    return (h[1:] if h.startswith("@") else h).casefold()
+
+
 def _densest_burst(ps, minutes, min_posts):
     """The densest run of timed posts from this near-identical group that fits in `minutes`, with at least `min_posts`
     posts from at least two accounts; None when there is no such run."""
@@ -195,7 +203,7 @@ def _densest_burst(ps, minutes, min_posts):
     best = None
     for i, (t0, _) in enumerate(timed):
         run = [p for t, p in timed[i:] if (t - t0).total_seconds() <= minutes * 60]
-        if len(run) >= min_posts and len({p.get("handle") for p in run}) >= 2 and (best is None or len(run) > len(best)):
+        if len(run) >= min_posts and len({_account(p) for p in run}) >= 2 and (best is None or len(run) > len(best)):
             best = run
     return best
 
@@ -210,7 +218,7 @@ def repost_signals(posts, threshold=0.7, window_hours=6.0, min_coord=3, burst_mi
     account, coord = [], []
     for g in duplicate_groups(posts, threshold):
         ps = [posts[i] for i in g]
-        handles = {p.get("handle") for p in ps}
+        handles = {_account(p) for p in ps}
         platforms = {p.get("platform") for p in ps}
         times = sorted(t for t in (_time(p) for p in ps) if t)
         members = [_member(p) for p in sorted(ps, key=lambda p: (_time(p) is None, _time(p) or dt.datetime.min.replace(tzinfo=dt.timezone.utc)))]
@@ -235,7 +243,7 @@ def repost_signals(posts, threshold=0.7, window_hours=6.0, min_coord=3, burst_mi
         burst = _densest_burst(ps, burst_minutes, burst_posts)
         if burst:
             bt = sorted(t for t in (_time(p) for p in burst) if t)
-            bh = {p.get("handle") for p in burst}
+            bh = {_account(p) for p in burst}
             coord.append({"kind": "BURST", "members": [_member(p) for p in sorted(burst, key=lambda p: _time(p))],
                           "confidence": round(min(0.8, 0.3 + 0.1 * len(burst)), 2),
                           "evidence": [f"{len(burst)} near-identical posts from {len(bh)} accounts within "
@@ -247,7 +255,7 @@ def repost_signals(posts, threshold=0.7, window_hours=6.0, min_coord=3, burst_mi
             key = u.split("?")[0].rstrip("/").lower()
             by_link.setdefault(key, []).append(p)
     for link, ps in sorted(by_link.items()):
-        handles = {p.get("handle") for p in ps}
+        handles = {_account(p) for p in ps}
         times = sorted(t for t in (_time(p) for p in ps) if t)
         if len(handles) >= min_coord and len(times) >= 2 and (times[-1] - times[0]).total_seconds() / 3600 <= window_hours:
             coord.append({"kind": "COORDINATED_LINK", "members": [_member(p) for p in ps],
