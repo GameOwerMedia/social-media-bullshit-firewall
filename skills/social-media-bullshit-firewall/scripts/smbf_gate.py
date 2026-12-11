@@ -421,11 +421,19 @@ def analysis_text(raw: str) -> str:
 _NUMBER_CATEGORIES = ("Nd", "Nl", "No")
 
 
+def number_view(text: str) -> str:
+    """The one view a sentence and a span are compared in: invisible format characters (category Cf) removed, then the same
+    normaliser as everywhere else, with a number character of any kind (a superscript, a fraction, a roman numeral) kept as
+    written. Both sides go through it, so a number written the same way on both sides is the same text, and an invisible
+    character can neither split a number nor glue two together."""
+    return normalize_with_map("".join(c for c in text if unicodedata.category(c) != "Cf"), keep=("No", "Nl"))[0]
+
+
 def number_tokens(text: str) -> list[str]:
     """The number tokens of a text exactly as written: a run of digits and number characters (any Unicode digit, a roman
-    numeral, a superscript, a fraction sign), which may hold a point, a comma or a slash between two of them. The text is only
-    put in composed form (NFC); nothing is folded into another digit."""
-    text = unicodedata.normalize("NFC", text)
+    numeral, a superscript, a fraction sign), which may hold a point, a comma or a slash between two of them. The text is
+    read in ``number_view``; nothing is folded into another digit by this function."""
+    text = unicodedata.normalize("NFC", number_view(text))
     out, cur, i, n = [], [], 0, len(text)
     while i < n:
         c = text[i]
@@ -1111,7 +1119,7 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     tag_m = _TAG.match(raw)
     tag = (tag_m.group(1).lower() if tag_m else None) or unit.get("tag")
     plain = plain_text(raw)
-    clean = normalize(plain)
+    clean = number_view(plain)
     res = {"id": f"s{idx}", "start": unit["start"], "end": unit["end"], "text": raw, "label": None, "gate": None,
            "failed_gates": [], "reason": "", "citations": [], "flags": [], "entailment": "not checked", "checked": True}
     words = re.findall(r"\w+", clean, re.UNICODE)
@@ -1158,13 +1166,14 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     supporting = list(good)
     if good and not any(g in ("G3", "G4") for g, _ in failed):
         slang = detect_lang(clean + " " + " ".join(c["span_text"] for c in good)) if lang == "auto" else lang
-        span_union = " \n ".join(c["span_text"] for c in good)
-        why = check_anchors(clean, span_union, slang, min_overlap) + check_number_tokens(plain, span_union)
+        views = [number_view(c["span_text"]) for c in good]      # a span goes through the same view as the sentence
+        span_union = " \n ".join(views)
+        why = check_anchors(clean, span_union, slang, min_overlap) + check_number_tokens(clean, span_union)
         for w in why:
             failed.append(("G5", w))
         if not why:
-            alone = [c for c in good if not check_anchors(clean, c["span_text"], slang, min_overlap)
-                     and not check_number_tokens(plain, c["span_text"])]
+            alone = [c for c, v in zip(good, views) if not check_anchors(clean, v, slang, min_overlap)
+                     and not check_number_tokens(clean, v)]
             supporting = alone or good
             if alone and len(alone) < len(good):
                 res["flags"].append("cited, but the span alone does not carry the sentence: " +

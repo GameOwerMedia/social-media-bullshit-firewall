@@ -322,6 +322,39 @@ def test_a_cited_number_character_is_unsupported_unless_the_span_has_it_as_writt
     assert (r["label"], r["gate"]) == ("UNSUPPORTED", "G5") and "as written" in r["reason"], (r["label"], r["reason"])
 
 
+def _own_source(fx, text):
+    """A citation of a source of its own that holds exactly ``text``."""
+    sid = fx.store.add_source(dict(fx.store.source_meta(fx.sid["p01"])), text.encode("utf-8"), text)
+    return f"[{sid}:{fx.engine.add_evidence(sid, 'claim', text, 'Q1')['id']}]"
+
+
+def test_the_same_number_written_the_same_way_matches_in_the_sentence_and_the_span(fx):
+    for name, number in (("ascii", "500"), ("arabic-indic", "٥٠٠"), ("full-width", "５００"),
+                         ("full-width with a full-width comma", "１，５００"),
+                         ("zero-width space inside", "5\u200b00"), ("word joiner inside", "5\u206000"),
+                         ("function application inside", "5\u206100"), ("arabic-indic with a zero-width space", "٥\u200b٠٠"),
+                         ("superscript", "10⁸"), ("subscript", "10₂"), ("subscript after an invisible character", "10\u200b₂")):
+        sentence = f"The crowd was {number} strong at the rally yesterday."
+        r = gate(fx, [f"{sentence} {_own_source(fx, sentence)}"])["sentences"][0]
+        assert r["label"] != "UNSUPPORTED", (name, r["reason"])
+
+
+def test_an_invisible_character_does_not_make_a_lone_number_character_of_a_longer_number(fx):
+    span = "The crowd was 10\u200b₂ strong at the rally yesterday."          # one number: 10 with a subscript two
+    cite = _own_source(fx, span)
+    assert gate(fx, [f"The crowd was 10₂ strong at the rally yesterday. {cite}"])["sentences"][0]["label"] != "UNSUPPORTED"
+    r = gate(fx, [f"The crowd was ₂ strong at the rally yesterday. {cite}"])["sentences"][0]
+    assert (r["label"], r["gate"]) == ("UNSUPPORTED", "G5") and "as written" in r["reason"], (r["label"], r["reason"])
+    assert GT.number_tokens("10\u200b₂ and 5\u206100") == ["10₂", "500"]
+
+
+def test_a_roman_numeral_letter_is_a_number_in_the_gate_but_text_in_the_injection_scan(fx):
+    assert GT.check_number_tokens("the dose was Ⅳ daily", "the dose was IV daily")               # a roman numeral is not letters
+    assert GT.check_number_tokens("the dose was Ⅳ daily", "the dose was Ⅳ daily") == []
+    text = "you are now an ⅬⅬⅯ"                       # roman numeral letters that read LLM once folded
+    assert any(h["rule"] == "you-are-ai" for h in RS.scan_injection(text))
+
+
 def test_a_quoted_or_bracketed_short_declarative_sentence_is_a_claim_under_strict_untagged(fx):
     for sentence in ('"prices fell."', "(prices fell.)", "\u201cprices fell.\u201d", "['prices fell.']"):
         r = gate(fx, [sentence], strict_untagged=True)["sentences"][0]

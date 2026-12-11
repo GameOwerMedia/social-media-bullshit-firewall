@@ -87,7 +87,8 @@ _QUOTE_MAP.update({ord(c): "-" for c in "‐‑‒–—―−﹘﹣－"})
 _ZERO_WIDTH = {0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD, 0x200E, 0x200F}
 
 
-def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool = False) -> tuple[str, list[int], list[int]]:
+def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool = False,
+                       keep: tuple[str, ...] = ("No",)) -> tuple[str, list[int], list[int]]:
     """(normalised, starts, ends). starts[i] and ends[i] give the half-open range of the ORIGINAL text that
     produced normalised character i, so a match can be mapped back to the stored text.
 
@@ -97,7 +98,9 @@ def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool 
     superscript two of "1²" into a plain 2 and make "12" look like the stored text. With dehyphenate, a hyphen
     at the end of a line followed by a lowercase letter is a line-break hyphenation and is removed with the break.
     With keep_newlines a whitespace run that holds a line break becomes one newline instead of a space, so a
-    pattern that stops at the end of a line still does."""
+    pattern that stops at the end of a line still does. ``keep`` names the Unicode categories of number characters that stay
+    as written (default: No, as above); the answer gate adds Nl (a roman numeral), the injection scan passes () and reads the
+    fully folded text."""
     out: list[str] = []
     starts: list[int] = []
     ends: list[int] = []
@@ -136,7 +139,7 @@ def normalize_with_map(text: str, dehyphenate: bool = True, keep_newlines: bool 
         chunk = text[i:j]
         if len(chunk) == 1 and cp in _QUOTE_MAP:
             piece = _QUOTE_MAP[cp]
-        elif unicodedata.category(ch) == "No":
+        elif unicodedata.category(ch) in keep:
             piece = chunk
         else:
             piece = unicodedata.normalize("NFKC", chunk).translate(_QUOTE_MAP)

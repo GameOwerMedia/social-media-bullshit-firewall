@@ -388,7 +388,7 @@ def scan_injection(text: str) -> list[dict]:
     if not (head.isascii() and "-\n" not in head):        # plain ASCII with no line-break hyphen reads the same either way
         seen = {head}
         for dehyphenate in (True, False):
-            view, starts, ends = smbf_store.normalize_with_map(head, dehyphenate, keep_newlines=True)
+            view, starts, ends = smbf_store.normalize_with_map(head, dehyphenate, keep_newlines=True, keep=())
             if view not in seen:
                 seen.add(view)
                 run_rules(view, starts, ends)
