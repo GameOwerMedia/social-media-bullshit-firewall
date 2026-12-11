@@ -98,3 +98,39 @@ def test_read_public_refuses_a_private_address_and_an_unknown_source(monkeypatch
     assert out["status"] in ("REFUSED_BY_GUARD", "BAD_INPUT") and out["completeness_verified"] is False and out["access"] == "public"
     assert "error" in M.read_public("reddit", "x") and "error" in M.read_public("jina", "x")
     assert M.read_public("github", "not a name!")["status"] == "BAD_INPUT"
+
+
+def _fake_net(disallow_all=False):
+    """A fake network for guarded_get: robots.txt per host (everything disallowed or no file), the same page for every URL."""
+    calls = []
+
+    def get(url, **k):
+        calls.append(url)
+        if url.endswith("/robots.txt"):
+            if disallow_all:
+                return {"status": 200, "headers": {"content-type": "text/plain"}, "url": url, "body": b"User-agent: *\nDisallow: /\n"}
+            return {"status": 404, "headers": {}, "url": url, "body": b""}
+        return {"status": 200, "headers": {"content-type": "text/html"}, "url": url, "body": PAGE.encode()}
+    get.calls = calls
+    return get
+
+
+def test_research_fetch_over_mcp_stops_at_the_fetch_budget(monkeypatch):
+    net = _fake_net(disallow_all=True)
+    monkeypatch.setattr(RS, "guarded_get", net)
+    assert "error" not in M.research_start("q", name="longlist")
+    out = M.research_fetch("longlist", urls=[f"https://h{i}.example/p" for i in range(300)])
+    assert len(net.calls) <= 30, "robots.txt requests count against the fetch budget"
+    assert len(out["fetched"]) <= 31 and out["fetched"][-1].get("skipped")
+
+
+def test_research_fetch_over_mcp_keeps_the_kind_of_a_query_fetch(monkeypatch):
+    monkeypatch.setattr(RS, "guarded_get", _fake_net())
+    M.research_start("q", name="kinds")
+    M.research_plan("kinds", {"subquestions": [{"question": "when?", "queries": ["x"]}]})
+    M.research_results("kinds", "bridge opening", [{"url": "https://a.example/1", "title": "t", "snippet": "s"}], "Q1")
+    got = M.research_fetch("kinds", query="q1", kind="primary")
+    assert got["fetched"][0].get("source") == "S1"
+    ev = M.research_evidence("kinds", [{"source": "S1", "subq": "Q1", "claim": "c", "span": "The Harbor Bridge in Marlowe Bay opened"}])
+    assert len(ev["accepted"]) == 1
+    assert M.research_gaps("kinds")["gaps"]["subquestions"][0]["primary"] is True

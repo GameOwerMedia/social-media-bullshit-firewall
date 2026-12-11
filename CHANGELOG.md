@@ -78,6 +78,31 @@ Fixed
 - `handle check` refuses a repeated `--name` (and a repeated `--purpose`) before any request instead of checking the last one.
 - `research fetch --query ... --kind primary` now stores the kind on every page fetched from the query results; before, only
   `--url` fetches kept it, so `research gaps` could not count those pages as primary.
+- `research_fetch` over MCP stores the `kind` it was given on pages fetched from a query id, as the command line does.
+- robots.txt is judged for every URL, not once per host: a path the file disallows is no longer fetched because another path of the
+  same host was allowed. `research fetch` follows redirects hop by hop itself (the default fetcher is asked not to follow): before
+  each hop the target gets the address checks and the robots.txt gate (a new host is asked for its own robots.txt), and a target
+  that is disallowed or whose robots.txt cannot be read is never requested. The hop limit of 5 and the refusal of an https to http
+  hop stay. A custom fetcher that follows redirects itself is checked after the fact and the page is discarded.
+- robots.txt requests are counted and capped: they count on their own counter, with the fetch budget as its ceiling, and every
+  further redirect hop counts as a fetch. One `research_fetch` call tries at most as many addresses as the run has fetches left, so a
+  long list of disallowed or non-public addresses cannot keep making requests.
+- Reading `run.json` and the other run files waits a moment (as the write side does) when another process is replacing the file on
+  Windows, then gives a clean error instead of a PermissionError.
+- `run.json` is only changed under the run lock from a fresh read, so a second process can no longer roll back the id counters, clear
+  a recorded stop or drop a budget count. A run folder is created with a mkdir that fails when the folder exists and a `run.json`
+  that is created exclusively, so two creators of one name cannot both succeed or replace a run that already has evidence.
+- A query's results file is written before the query is recorded; a record whose results file is missing is filled in again by the
+  next identical query instead of raising.
+- The injection scan also reads the text the way the quote check does (NFKC, zero-width characters removed), so an instruction
+  written with a zero-width character or fullwidth letters is flagged, withheld and cannot be cited.
+- The independence of the sources behind a sub-question is counted over origins (a cluster or a publisher chains), so a copy on
+  another site of a page of a publisher does not make that publisher's other page a second origin. Two pages that declare the same
+  `rel=canonical` address are one source.
+- A quoted passage no longer matches across a superscript, subscript, circled or fraction number turned into a plain digit, and it
+  cannot start or end inside a word across an apostrophe or a hyphen (`t panic` in `don't panic`, `infra-` in `infra-structure`).
+- `research plan`, `evidence` and `add-text` read only a regular file (no folder, device, pipe or link) and no more than the cap, so a
+  pipe cannot block the command and a huge file is not loaded whole.
 - The two MCP tools that take a local file path, `analyze_media` and `teardown_video` (and its `compare_with`), validate it first:
   one regular, readable file under a size cap, no symbolic link or junction, a plain error instead of a traceback; SECURITY.md
   says exactly which tools take a path.

@@ -289,18 +289,12 @@ def research_results(run: str, query: str, results: list, subq: str = "") -> dic
 
 
 def research_fetch(run: str, urls: list | None = None, query: str = "", limit: int = 5, subq: str = "", kind: str = "") -> dict:
-    """Fetch public pages and store each with its hash, date and text: the urls you name, or the first not-yet-fetched results of a query id (q1, q2, ...). Only public http(s) addresses on ports 80 and 443; a private address, a redirect to one or an odd port is refused, and the refusal is reported. kind is primary or secondary."""
+    """Fetch public pages and store each with its hash, date and text: the urls you name, or the first not-yet-fetched results of a query id (q1, q2, ...). Only public http(s) addresses on ports 80 and 443; a private address, a redirect to one or an odd port is refused, and the refusal is reported. robots.txt is read first and obeyed, also for the page a redirect leads to. kind is primary or secondary and is stored on every page fetched. At most as many addresses are tried as the run has fetches left (each robots.txt request counts too); the rest are reported as skipped."""
     def go(RS, SB):
         eng = _engine(RS, SB, run)
-        out = []
-        for u in urls or []:
-            try:
-                out.append(eng.fetch(u, subq or None, kind))
-            except RS.BudgetExceeded as e:
-                out.append({"stopped": str(e), "url": u})
-                break
+        out = eng.fetch_urls(urls or [], subq or None, kind)
         if query:
-            out += eng.fetch_results(query, limit, subq or None)
+            out += eng.fetch_results(query, limit, subq or None, kind)
         if not urls and not query:
             raise ValueError("give urls or a query id")
         return {"fetched": out}
