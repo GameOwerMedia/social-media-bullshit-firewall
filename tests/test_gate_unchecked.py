@@ -286,3 +286,47 @@ def test_the_skill_workflow_runs_the_gate_with_the_switch():
     for ln in steps:
         assert "--strict-untagged" in ln, ln
     assert "[opinion]" in skill and "[summary]" in skill
+
+
+def test_any_unicode_digit_or_number_character_makes_a_sentence_factual(fx):
+    for sentence in ("the recommended dose is \u2173 per day and nothing else is stated here.",       # a roman numeral (Nl) is folded into letters by NFKC
+                     "the dose was \u0663 tablets a day and nothing else is stated here.",          # an Arabic-Indic digit (Nd)
+                     "the lab measured CO\u2082 levels and nothing else is stated here.",           # a subscript
+                     "the area was 40 m\u00b2 in the plan and nothing else is stated here.",
+                     "the isotope U\u00b2\u00b3\u2078 was named and nothing else is stated here."):
+        r = gate(fx, [sentence])["sentences"][0]
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), sentence
+
+
+def test_a_number_character_must_stand_in_the_span_as_a_whole_token_written_the_same_way():
+    check = GT.check_number_tokens
+    assert check("the value was 10\u2078 in all", "a value of 10\u2078 was seen") == []
+    assert check("the value was 10\u2078 in all", "a value of 108 was seen")                          # a superscript is not a plain digit
+    assert check("about \u00bd of them agreed", "1/2 of them agreed")                                # compared as written, never folded
+    assert check("about \u00bd of them agreed", "21\u00bd of them agreed")
+    assert check("about \u00bd of them agreed", "about \u00bd of them agreed") == []
+    assert check("the dose was \u0663 tablets", "the dose was 3 tablets")
+    assert check("the dose was \u0663 tablets", "the dose was \u0663 tablets") == []
+    assert check("a 40 m\u00b2 plot", "a 40 m\u00b2 plot") == [] and check("a 40 m\u00b2 plot", "a 4 m\u00b2 plot") == []      # the ASCII part is check_anchors's business
+    assert check("plain 12 here", "nothing") == []                                                   # a pure ASCII number is not judged here
+    assert GT.number_tokens("2\u00bd and 1/2 and 3.5 and 2024") == ["2\u00bd", "1/2", "3.5", "2024"]
+    assert check("\u00b2" * 100_000, "x") and check("\u00b2" * 100_000, "\u00b2" * 100_000) == []   # a pathological sentence is judged, never a crash
+
+
+def test_a_cited_number_character_is_unsupported_unless_the_span_has_it_as_written(fx):
+    span_of = {}
+    for ev in fx.store.evidence():
+        span_of[ev["id"]] = ev["span"]
+    sid, eid = next(iter(fx.ev.values()))
+    span = span_of[eid]
+    sentence = f"The cited span says \u2173 and nothing like it. [{sid}:{eid}]"
+    r = gate(fx, [sentence])["sentences"][0]
+    assert r["label"] == "UNSUPPORTED" and r["gate"] == "G5" and "as written" in r["reason"], (r["label"], r["reason"], span)
+
+
+def test_a_quoted_or_bracketed_short_declarative_sentence_is_a_claim_under_strict_untagged(fx):
+    for sentence in ('"prices fell."', "(prices fell.)", "\u201cprices fell.\u201d", "['prices fell.']"):
+        r = gate(fx, [sentence], strict_untagged=True)["sentences"][0]
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), sentence
+        d = gate(fx, [sentence])["sentences"][0]
+        assert d["reason"] == "too short to be a claim", sentence

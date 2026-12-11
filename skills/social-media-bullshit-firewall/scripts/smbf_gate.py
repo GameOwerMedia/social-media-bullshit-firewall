@@ -405,13 +405,52 @@ def parse_citations(raw: str) -> tuple[list[tuple[str, str]], list[str]]:
     return cites, bad
 
 
-def analysis_text(raw: str) -> str:
-    """Sentence text for anchor extraction: citations, tags and markdown removed, normalised."""
+def plain_text(raw: str) -> str:
+    """Sentence text with citations, tags and markdown removed, written as it is (no normalisation)."""
     t = _CITE.sub(" ", raw)
     t = _CITE_BAD.sub(" ", t)
     t = _TAG.sub("", t)
-    t = _strip_markdown(t)
-    return normalize(t)
+    return _strip_markdown(t)
+
+
+def analysis_text(raw: str) -> str:
+    """Sentence text for anchor extraction: citations, tags and markdown removed, normalised."""
+    return normalize(plain_text(raw))
+
+
+_NUMBER_CATEGORIES = ("Nd", "Nl", "No")
+
+
+def number_tokens(text: str) -> list[str]:
+    """The number tokens of a text exactly as written: a run of digits and number characters (any Unicode digit, a roman
+    numeral, a superscript, a fraction sign), which may hold a point, a comma or a slash between two of them. The text is only
+    put in composed form (NFC); nothing is folded into another digit."""
+    text = unicodedata.normalize("NFC", text)
+    out, cur, i, n = [], [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if unicodedata.category(c) in _NUMBER_CATEGORIES:
+            cur.append(c)
+        elif cur and c in ".,/" and i + 1 < n and unicodedata.category(text[i + 1]) in _NUMBER_CATEGORIES:
+            cur.append(c)
+        elif cur:
+            out.append("".join(cur))
+            cur = []
+        i += 1
+    if cur:
+        out.append("".join(cur))
+    return out
+
+
+def check_number_tokens(plain_sentence: str, span_text: str) -> list[str]:
+    """Reasons a number written with a non-ASCII number character is not in the span. Such a token must stand in the span as a
+    whole token, written the same way: "10⁸" is not "108", "½" is not "1/2", "2" is not inside "2024". Pure ASCII
+    numbers are the business of ``check_anchors``. No arithmetic is done on these characters."""
+    wanted = [t for t in dict.fromkeys(number_tokens(plain_sentence)) if not t.isascii()][:50]
+    if not wanted:
+        return []
+    have = set(number_tokens(span_text))
+    return [f"number {t[:40]!r} is not in the span as written" for t in wanted if t not in have]
 
 
 # --------------------------------------------------------------------------- G5: anchors
@@ -1071,19 +1110,22 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     cites, bad = parse_citations(raw)
     tag_m = _TAG.match(raw)
     tag = (tag_m.group(1).lower() if tag_m else None) or unit.get("tag")
-    clean = analysis_text(raw)
+    plain = plain_text(raw)
+    clean = normalize(plain)
     res = {"id": f"s{idx}", "start": unit["start"], "end": unit["end"], "text": raw, "label": None, "gate": None,
            "failed_gates": [], "reason": "", "citations": [], "flags": [], "entailment": "not checked", "checked": True}
     words = re.findall(r"\w+", clean, re.UNICODE)
     lang_s = detect_lang(clean) if lang == "auto" else lang
     anchors = extract_anchors(clean, lang_s)
     # a number written as a fraction or another number character (a half sign, a superscript) is a number like any other
+    # (looked for before normalisation: it folds a roman numeral into letters)
     has_digit_anchor = bool(anchors["quantities"] or anchors["dates"] or anchors["years"] or anchors["times"]
-                            or any(unicodedata.category(c) in ("No", "Nl") for c in clean))
+                            or any(unicodedata.category(c) in _NUMBER_CATEGORIES for c in plain))
     has_name = bool(anchors["names"])
     if _ABSTAIN.search(clean) and not cites and not bad and not has_digit_anchor and not has_name:
         return dict(res, label="NON-FACTUAL", reason="abstention line", checked=False)
-    short_declarative = strict_untagged and len(words) >= 2 and clean.rstrip().endswith(".")       # "Inflation fell." is a claim
+    core = clean.strip(" \t\n\"'()[]{}<>")                  # a claim in quotes or brackets is still a claim
+    short_declarative = strict_untagged and len(words) >= 2 and core.endswith(".")       # "Inflation fell." is a claim
     if len(words) < 3 and not cites and not bad and not has_digit_anchor and not has_name and not short_declarative:
         return dict(res, label="NON-FACTUAL", reason="too short to be a claim", checked=False)
     if tag and not has_digit_anchor:
@@ -1117,11 +1159,12 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     if good and not any(g in ("G3", "G4") for g, _ in failed):
         slang = detect_lang(clean + " " + " ".join(c["span_text"] for c in good)) if lang == "auto" else lang
         span_union = " \n ".join(c["span_text"] for c in good)
-        why = check_anchors(clean, span_union, slang, min_overlap)
+        why = check_anchors(clean, span_union, slang, min_overlap) + check_number_tokens(plain, span_union)
         for w in why:
             failed.append(("G5", w))
         if not why:
-            alone = [c for c in good if not check_anchors(clean, c["span_text"], slang, min_overlap)]
+            alone = [c for c in good if not check_anchors(clean, c["span_text"], slang, min_overlap)
+                     and not check_number_tokens(plain, c["span_text"])]
             supporting = alone or good
             if alone and len(alone) < len(good):
                 res["flags"].append("cited, but the span alone does not carry the sentence: " +
