@@ -50,6 +50,30 @@ def test_a_quote_cannot_start_or_end_inside_a_word_across_an_apostrophe_or_a_hyp
     assert cs.find_verbatim("a well-known bridge opened", "well-known bridge opened") is not None
 
 
+def test_a_quote_cannot_end_before_an_apostrophe_or_hyphen_that_joins_two_letters():
+    assert cs.find_verbatim("the observers don't dispute this measured result", "the observers don") is None
+    assert cs.find_verbatim("the observers don't dispute this measured result", "the observers") is not None
+    assert cs.find_verbatim("the club will re-sign the player next season", "the club will re") is None
+    assert cs.find_verbatim("the club will re-sign the player next season", "the club will re-sign") is not None
+    assert cs.find_verbatim("the club will re–sign the player next season", "the club will re") is not None   # a dash is not a joiner
+
+
+def test_look_alike_apostrophes_and_hyphens_join_two_letters_on_both_sides_of_a_quote():
+    for mark in ("‘", "‚", "‛", "′", "´", "`", "ʼ"):
+        text = f"the observers don{mark}t dispute this measured result"
+        assert cs.find_verbatim(text, "t dispute this measured") is None, mark
+        assert cs.find_verbatim(text, "the observers don") is None, mark
+        assert cs.find_verbatim(text, "dispute this measured result") is not None, mark
+    for mark in ("‐", "‑", "﹣", "－"):
+        text = f"the club will re{mark}sign the player next season"
+        assert cs.find_verbatim(text, "sign the player next") is None, mark
+        assert cs.find_verbatim(text, "the club will re") is None, mark
+    for mark in ("–", "—"):
+        text = f"the club will re{mark}sign the player next season"
+        assert cs.find_verbatim(text, "sign the player next") is not None, mark
+        assert cs.find_verbatim(text, "the club will re") is not None, mark
+
+
 def _busy_reads(monkeypatch, failures):
     real = Path.read_text
     state = {"left": failures, "calls": 0}

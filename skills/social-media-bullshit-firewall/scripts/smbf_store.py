@@ -165,7 +165,11 @@ def _is_word(ch: str) -> bool:
     return ch.isalnum() or ch == "_"
 
 
-_JOINERS = set("'’ʼ-‐‑")     # an apostrophe or a hyphen between two letters is inside the word
+# Every original character that normalises to an apostrophe or a hyphen joins two letters into one word, so a
+# look-alike (a left single quote, a backtick, a fullwidth hyphen) cannot start or end a quote inside a word.
+# The en dash and the em dash separate words and stay boundaries.
+_JOINERS = {chr(cp) for cp, mapped in _QUOTE_MAP.items() if mapped in ("'", "-")} | set("'-")
+_JOINERS -= {"–", "—"}
 
 
 def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
@@ -190,6 +194,9 @@ def find_verbatim(text: str, span: str) -> tuple[int, int] | None:
             right_ok = not _is_word(ns[-1]) or end == len(nt) or not _is_word(nt[end])
             if (right_ok and len(ns) >= 2 and end < len(nt) and text[starts[end - 1]] in _JOINERS
                     and _is_word(ns[-2]) and _is_word(nt[end])):
+                right_ok = False
+            if (right_ok and _is_word(ns[-1]) and end + 1 < len(nt) and text[starts[end]] in _JOINERS
+                    and _is_word(nt[end + 1])):
                 right_ok = False
             if left_ok and right_ok:
                 return starts[k], ends[end - 1]
