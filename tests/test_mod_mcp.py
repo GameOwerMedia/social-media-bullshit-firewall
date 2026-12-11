@@ -29,7 +29,7 @@ def test_analyze_module_refuses_an_unknown_module_and_the_dormant_spbf_call():
 
 
 def test_analyze_module_refuses_a_local_file_path_anywhere_in_the_input():
-    for bad in ({"screenshots": [{"file": "C:/x.png"}]}, {"file": "x"}, {"a": {"b": [{"path": "/etc/passwd"}]}}, {"compare": "x.png"}):
+    for bad in ({"screenshots": [{"file": "shot.png"}]}, {"file": "x"}, {"a": {"b": [{"path": "notes.txt"}]}}, {"compare": "x.png"}):
         res = M.analyze_module("money", bad)
         assert "error" in res and "file path" in res["error"], bad
 
