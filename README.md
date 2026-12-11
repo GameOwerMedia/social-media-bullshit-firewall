@@ -537,7 +537,7 @@ cases of the store, the research engine and the answer gate, plus 28 regression 
 `python -m pytest -q tests/research tests/reach` runs just those; `python -m unittest discover -s tests/research` runs the first group
 with unittest. The catch rate above comes from `python tests/research/catch_rate.py`.
 
-The whole suite is 1568 tests (`python -m pytest --collect-only -q` prints the number); a test pins this sentence to the collected count.
+The whole suite is 1630 tests (`python -m pytest --collect-only -q` prints the number); a test pins this sentence to the collected count.
 On the Windows development machine every one passes except the skips (tests that need an optional tool, another operating system or a
 symbolic-link right): 17 at the time of writing.
 
