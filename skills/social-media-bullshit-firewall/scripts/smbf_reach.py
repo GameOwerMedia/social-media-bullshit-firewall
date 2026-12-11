@@ -205,6 +205,10 @@ def url_problem(url) -> str | None:
         return "no host in the URL"
     if p.username is not None or p.password is not None:
         return "credentials in the URL are not allowed"
+    try:
+        p.hostname.encode("idna")
+    except UnicodeError:
+        return "the host name cannot be encoded"
     return None
 
 
@@ -318,6 +322,9 @@ class _TextExtractor(HTMLParser):
         self.has_password_input = False
         self.has_form = False
         self._skip = 0
+        self._noscript = 0
+        self.noscript: list[str] = []         # text inside noscript: what a visitor whose scripts do not run reads, so a bot check says its words here
+        self._title_seen = False
         self._in_title = False
         self._in_head = False
         self._ld: list[str] | None = None
@@ -329,8 +336,10 @@ class _TextExtractor(HTMLParser):
             self._in_head = True
         if tag == "body":
             self._in_head = False
-        if tag == "title":
-            self._in_title = True
+        if tag == "title" and not self._title_seen and not self._skip:       # the page title is the first one; an svg title is not it
+            self._in_title = self._title_seen = True
+        if tag == "noscript":
+            self._noscript += 1
         if tag == "meta":
             key = (a.get("property") or a.get("name") or a.get("http-equiv") or "").lower()
             if key and "content" in a and key not in self.meta:
@@ -363,6 +372,8 @@ class _TextExtractor(HTMLParser):
         if tag == "script" and self._ld is not None:
             self.ldjson.append("".join(self._ld)[:100_000])
             self._ld = None
+        if tag == "noscript":
+            self._noscript = max(0, self._noscript - 1)
         if tag in _SKIP_TAGS:
             self._skip = max(0, self._skip - 1)
         elif tag in _BLOCK_TAGS and not self._in_head:
@@ -375,6 +386,8 @@ class _TextExtractor(HTMLParser):
         if self._in_title:
             self.title += data
             return
+        if self._noscript and self._skip == self._noscript and sum(map(len, self.noscript)) < 20_000:
+            self.noscript.append(data)            # plain noscript text only: nothing inside a script, style, svg or template
         if self._skip or self._in_head or self._len > MAX_TEXT_CHARS * 2:
             return
         self.parts.append(data)
@@ -414,6 +427,7 @@ def html_to_text(html: str, *, budget: float = PARSE_BUDGET_SECONDS) -> dict:
             "headline": ld.get("headline", ""), "description": (ex.meta.get("og:description") or ex.meta.get("description") or "")[:500],
             "site_name": ex.meta.get("og:site_name", "")[:200], "author": ex.meta.get("author", "")[:200],
             "noindex": "noindex" in ex.meta.get("robots", "").lower(), "feeds": ex.feeds,
+            "noscript": " ".join(" ".join(ex.noscript).split())[:2000],
             "has_password_input": ex.has_password_input, "refresh": ex.meta.get("refresh", "")[:200]}
 
 
@@ -640,14 +654,17 @@ class Reach:
             self._last_host[host] = self.clock()
             code = getattr(exc, "code", None)
             tn = type(exc).__name__.lower()
-            if code == "REFUSED_BY_GUARD" or "refus" in tn or "guard" in tn or "ssrf" in tn:
+            if code == "BAD_INPUT":
+                err = BAD_INPUT
+            elif code == "REFUSED_BY_GUARD" or "refus" in tn or "guard" in tn or "ssrf" in tn:
                 err = REFUSED_BY_GUARD
             elif code == "TIMEOUT" or "timeout" in tn or isinstance(exc, TimeoutError):
                 err = TIMEOUT
             else:
                 err = UPSTREAM_BROKEN
             att.update(outcome="error", error_code=err, elapsed_ms=round((self.clock() - t0) * 1000))
-            run.fail(err, {REFUSED_BY_GUARD: "the address guard refused this destination",
+            run.fail(err, {BAD_INPUT: "the address is not an http or https address without credentials",
+                           REFUSED_BY_GUARD: "the address guard refused this destination",
                            TIMEOUT: "the request timed out; this says nothing about the content",
                            UPSTREAM_BROKEN: "the request failed before any answer"}[err])
             return None
@@ -683,13 +700,16 @@ class Reach:
             att["error_code"] = RATE_LIMITED
             run.fail(RATE_LIMITED, f"HTTP 403 from {host} with the rate limit exhausted; not retried")
             return None
-        low_head = _SCRIPTS.sub(" ", resp.text()[:20_000]).lower() if st in (400, 403, 404, 410, 503) else ""
+        # A 404 or 410 stays a missing page: only a plain bot-check sentence in what the visitor reads (never a weak word such as
+        # "captcha", a sign-in sentence or a script name) makes it a block.
+        low_head = self._visible_head(resp) if st in (400, 403, 404, 410, 503) else ""
+        words = _STRONG_CHALLENGE if st in (404, 410) else _CHALLENGE
         if resp.headers.get("cf-mitigated", "").lower() == "challenge" or (
-                st in (400, 403, 404, 410, 503) and any(m in low_head for m in _CHALLENGE)):
+                st in (400, 403, 404, 410, 503) and any(m in low_head for m in words)):
             att["error_code"] = PLATFORM_BLOCKED
             run.fail(PLATFORM_BLOCKED, f"HTTP {st} from {host}: a bot challenge; no way around it is attempted")
             return None
-        if st in (401, 407) or (st in (404, 410) and any(m in low_head for m in _LOGIN_TEXT)):
+        if st in (401, 407):
             att["error_code"] = LOGIN_REQUIRED
             run.fail(LOGIN_REQUIRED, f"HTTP {st} from {host}: authentication is required")
             return None
@@ -715,6 +735,16 @@ class Reach:
             run.fail(UPSTREAM_BROKEN, f"HTTP {st} from {host}: unexpected answer")
             return None
         return resp
+
+    @staticmethod
+    def _visible_head(resp: _Resp) -> str:
+        """The text a visitor reads in the first part of an answer (scripts, styles and attribute values such as a script file
+        name left out, noscript text included), lower-case."""
+        try:
+            page = html_to_text(resp.text()[:20_000], budget=2.0)
+        except _Budget:
+            return ""
+        return (page["text"] + " " + page["noscript"]).lower()
 
     @staticmethod
     def _note_rate_limit(run: _Run, resp: _Resp):
@@ -770,10 +800,9 @@ class Reach:
     # ---- generic web page ---------------------------------------------------------------------
     def _robots_allows(self, run: _Run, url: str) -> bool:
         """One robots.txt policy for every reader (smbf_robots, RFC 9309): a 4xx answer means no rules; a 5xx answer, an
-        unreachable file or an off-host redirect means the rules are unknown, so the page is NOT fetched and the call says it
-        could not check (never "the site disallows", never NOT_FOUND); a file longer than the read limit is read as far as it
-        goes. A refusal by the address guard and a rate limit stay final. The file is asked once per origin (scheme and host:
-        http and https are different origins) and judged again for every URL. ``ignore_robots`` (command line only) skips it."""
+        unreachable file, an off-host redirect or a file cut at the read limit means the rules are unknown, so the page is NOT
+        fetched and the call says it could not check (never "the site disallows", never NOT_FOUND). A refusal by the address guard and a rate limit stay final. The file is asked once per origin
+        (scheme and host: http and https are different origins) and judged again for every URL. ``ignore_robots`` (command line only) skips it."""
         if self.ignore_robots:
             note = "robots.txt was not consulted: --ignore-robots was given for this call"
             if note not in run.notes:
@@ -804,8 +833,6 @@ class Reach:
         if verdict == smbf_robots.DISALLOWED:
             run.fail(DISALLOWED_BY_ROBOTS, msg)
             return False
-        if "longer than the read limit" in msg and msg not in run.notes:
-            run.notes.append(msg)
         return True
 
     @staticmethod
@@ -821,6 +848,12 @@ class Reach:
         it ended on is then checked after the fact and its body is dropped when it is disallowed or unchecked. All requests of
         one page fetch share one overall deadline."""
         run.page_t0 = self.clock()
+        try:
+            return self._page_walk(run, url, backend=backend, limit=limit, accept_404=accept_404, pin_host=pin_host)
+        finally:
+            run.page_t0 = None            # the 60 s belong to this page's own requests; a later request (a third-party reader) has its own
+
+    def _page_walk(self, run: _Run, url: str, *, backend: str, limit: int, accept_404: bool, pin_host: bool):
         if not self._robots_allows(run, url):
             return None
         if not self._hopwise:
@@ -842,9 +875,9 @@ class Reach:
             target = urllib.parse.urljoin(current, where.strip())
             why = url_problem(target)
             if why:
-                run.fail(REFUSED_BY_GUARD, f"redirect target refused: {why}")
+                run.fail(BAD_INPUT, f"redirect target is not usable: {why}")
                 return None
-            if urllib.parse.urlsplit(current).scheme == "https" and urllib.parse.urlsplit(target).scheme.lower() == "http":
+            if urllib.parse.urlsplit(current).scheme.lower() == "https" and urllib.parse.urlsplit(target).scheme.lower() == "http":
                 run.fail(REFUSED_BY_GUARD, "refusing https-to-http redirect downgrade")
                 return None
             if pin_host and _host(target) != _host(url):
@@ -877,8 +910,9 @@ class Reach:
         short = len(text) < SHORT_TEXT
         # A sign-in wall or a bot check is recognised by what the page itself says, never by the address it ended on or by a word
         # in a script name: a redirect alone is not a block.
-        if (_is_challenge_title(page["title"]) or any(m in text_low[:300] for m in _STRONG_CHALLENGE)
-                or (short and any(m in text_low for m in _CHALLENGE))):
+        ns_low = page["noscript"].lower()           # noscript text is visible text for a visitor whose scripts do not run
+        if (_is_challenge_title(page["title"]) or any(m in text_low[:300] or m in ns_low[:300] for m in _STRONG_CHALLENGE)
+                or (short and any(m in text_low or m in ns_low for m in _CHALLENGE))):
             run.fail(PLATFORM_BLOCKED, "the page is a bot check or captcha; no way around it is attempted")
             return None
         if (page["has_password_input"] and (any(m in text_low for m in _LOGIN_TEXT + _LOGIN_FORM_TEXT))):

@@ -148,8 +148,8 @@ def test_web_long_login_home_and_challenge_redirects_are_not_ok():
 def test_404_with_challenge_or_login_body_is_not_not_found():
     r, _ = mk(web_net(page_status=404, page_body="<html><title>Just a moment...</title><body>Checking your browser</body></html>"))
     assert r.web(PAGE)["status"] == "PLATFORM_BLOCKED"
-    r, _ = mk(web_net(page_status=410, page_body="<html><body>Please sign in to continue</body></html>"))
-    assert r.web(PAGE)["status"] == "LOGIN_REQUIRED"
+    r, _ = mk(web_net(page_status=410, page_body="<html><body>Please sign in to continue. Captcha</body></html>"))
+    assert r.web(PAGE)["status"] == "NOT_FOUND"          # a missing page stays a missing page: a sign-in sentence or a weak word is not a block
 
 
 def test_web_cooldown_after_rate_limit_is_honoured_without_asking_again():
@@ -217,20 +217,12 @@ def test_robots_unreachable_means_could_not_check_and_the_page_is_not_fetched():
     assert res["status"] == "ROBOTS_UNCHECKED" and off_host.urls() == [ROBOTS]
 
 
-def test_robots_cut_body_is_read_as_far_as_it_goes():
+def test_robots_cut_body_is_could_not_check_and_the_page_is_not_fetched():
     pad = "# padding\n" * 50
-    cut_allow = "User-agent: *\nAllow: /\n" + pad
-    net = FakeNet().add(ROBOTS, 200, cut_allow, truncated=True).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
-    res = check_envelope(mk(net)[0].web(PAGE))
-    assert res["status"] == "OK" and net.urls() == [ROBOTS, PAGE] and any("longer than the read limit" in n for n in res["notes"])
-    cut_disallow = "User-agent: *\nDisallow: /harbour\n" + pad
-    net = FakeNet().add(ROBOTS, 200, cut_disallow, truncated=True).add(PAGE, 200, ARTICLE)
-    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "DISALLOWED_BY_ROBOTS" and net.urls() == [ROBOTS]
-    # a rule cut in the middle of a line is dropped, never read as a shorter rule
-    net = FakeNet().add(ROBOTS, 200, "User-agent: *\nDisallow: /harb", truncated=True).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
-    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "OK"
-    net = FakeNet().add(ROBOTS, 200, "User-agent: *\nDisallow: /harbour\nDisallow: /pri", truncated=True).add(PAGE, 200, ARTICLE)
-    assert check_envelope(mk(net)[0].web(PAGE))["status"] == "DISALLOWED_BY_ROBOTS"
+    for body in ("User-agent: *\nAllow: /\n" + pad, "User-agent: *\nDisallow: /harbour\n" + pad, "User-agent: *\nDisallow: /harb"):
+        net = FakeNet().add(ROBOTS, 200, body, truncated=True).add(PAGE, 200, ARTICLE, {"content-type": "text/html"})
+        res = check_envelope(mk(net)[0].web(PAGE))             # the rules of the part that was not read are not guessed
+        assert res["status"] == "ROBOTS_UNCHECKED" and net.urls() == [ROBOTS] and "longer than the read limit" in res["error"]["message"], body
 
 
 def test_the_robots_read_limit_is_at_least_500_kib():

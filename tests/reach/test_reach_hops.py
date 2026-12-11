@@ -83,7 +83,8 @@ def test_ignore_robots_still_walks_the_chain_hop_by_hop_without_asking_for_robot
 def test_a_downgrade_and_an_unusable_target_are_refused_before_a_request(target):
     net = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/go": (302, {"location": target}, "")})
     res = mk(net)[0].web("https://a.example/go")
-    assert res["status"] == "REFUSED_BY_GUARD" and net.calls == ["https://a.example/robots.txt", "https://a.example/go"]
+    want = "REFUSED_BY_GUARD" if target.startswith("http:") else "BAD_INPUT"       # a downgrade is a refusal; another scheme or credentials is bad input
+    assert res["status"] == want and net.calls == ["https://a.example/robots.txt", "https://a.example/go"]
 
 
 def test_a_chain_that_never_ends_stops():
@@ -145,3 +146,61 @@ def test_a_malformed_url_or_an_unsupported_scheme_is_bad_input_not_a_guard_refus
     r, _ = mk(net)
     for res in (r.archive_availability(url), r.archive_snapshot(url), r.web(url)):
         assert res["status"] == "BAD_INPUT" and net.calls == []
+
+
+# ---- the third-party reader has its own deadline; block pages are judged by what a visitor reads; bad input is bad input
+
+def test_the_third_party_reader_has_a_deadline_of_its_own_after_a_page_that_used_up_its_own():
+    box, seen = {}, {}
+    jina = "https://r.jina.ai/https://a.example/p"
+
+    def net(url, method="GET", headers=None, *, follow_redirects=True, deadline=None):
+        seen[url] = deadline
+        if url == "https://a.example/robots.txt":
+            return Resp(404, "", {}, url)
+        if url == "https://a.example/p":
+            box["clk"].advance(70)                         # the page fetch used its whole 60 seconds
+            return Resp(503, "down", {}, url)
+        return Resp(200, "Title: x\nMarkdown Content:\n" + "Readable text from the proxy about the harbour. " * 8, {"content-type": "text/plain"}, url)
+    r, clk = mk(net, allow_third_party=("jina",))
+    box["clk"] = clk
+    res = r.web("https://a.example/p", third_party="jina")
+    assert res["status"] == "OK" and res["backend"] == "third-party:jina", res["error"]
+    assert seen[jina] is None                              # no leftover of the page's deadline: the reader's own default applies
+
+
+def _web(body, status=200):
+    net = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/p": (status, HTML, body)})
+    return mk(net)[0].web("https://a.example/p")
+
+
+def test_noscript_text_is_visible_text_for_a_bot_check():
+    shell = "<html><head><title>Example</title></head><body><noscript>Enable JavaScript and cookies to continue</noscript><p>Loading</p></body></html>"
+    assert _web(shell)["status"] == "PLATFORM_BLOCKED"
+    weak = "<html><head><title>Example</title></head><body><noscript>Please complete the captcha</noscript><p>Loading</p></body></html>"
+    assert _web(weak)["status"] == "PLATFORM_BLOCKED"
+    article = ARTICLE.replace("</body>", "<noscript>captcha</noscript></body>")
+    assert _web(article)["status"] == "OK"                 # a long page that mentions the word in a noscript is an article
+
+
+def test_the_page_title_is_the_first_title_and_an_svg_title_does_not_join_it():
+    page = "<html><head><title>Just a moment...</title></head><body><svg><title>icon</title></svg><p>Loading</p></body></html>"
+    assert _web(page)["status"] == "PLATFORM_BLOCKED"
+    late = "<html><body><p>Loading</p><title>Just a moment...</title></body></html>"          # a title anywhere in the document is the title
+    assert _web(late)["status"] == "PLATFORM_BLOCKED"
+
+
+def test_a_script_file_name_is_not_a_bot_check_and_a_404_stays_a_missing_page():
+    unavailable = '<html><head><link rel="preload" href="/static/captcha.js" as="script"></head><body><p>Gateway unavailable</p></body></html>'
+    assert _web(unavailable, 503)["status"] == "UPSTREAM_BROKEN"
+    assert _web("<html><body><p>Page not found. Captcha. Access denied. Please sign in to continue.</p></body></html>", 404)["status"] == "NOT_FOUND"
+    assert _web("<html><body><p>Verify you are human</p></body></html>", 404)["status"] == "PLATFORM_BLOCKED"       # a plain bot-check sentence still is
+
+
+def test_an_unusable_host_name_and_an_upper_case_downgrade_are_judged_before_any_request():
+    net = Hopwise({})
+    for call in (lambda r: r.web("https://" + "\u00e9" + "..example/x"), lambda r: r.archive_availability("https://" + "\u00e9" + "..example/x")):
+        assert call(mk(net)[0])["status"] == "BAD_INPUT"
+    assert net.calls == []
+    down = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/go": (302, {"location": "HTTP://a.example/x"}, "")})
+    assert mk(down)[0].web("https://a.example/go")["status"] == "REFUSED_BY_GUARD" and "http://a.example/x" not in [c.lower() for c in down.calls]
