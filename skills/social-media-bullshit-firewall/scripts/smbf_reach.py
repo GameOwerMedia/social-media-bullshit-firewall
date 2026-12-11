@@ -825,7 +825,8 @@ class Reach:
                     run.notes.append(msg)
             else:
                 answer = (resp.status, resp.text(), resp.truncated)
-            run.robots[origin] = answer
+            if not (resp is None and run.status == TIMEOUT):          # out of time is not an answer of the site: asked again if the origin comes up again
+                run.robots[origin] = answer
         verdict, msg = smbf_robots.judge(answer[0], answer[1], answer[2], url, TOOL_NAME)
         if verdict == smbf_robots.UNCHECKED:
             run.fail(ROBOTS_UNCHECKED, msg)

@@ -204,3 +204,17 @@ def test_an_unusable_host_name_and_an_upper_case_downgrade_are_judged_before_any
     assert net.calls == []
     down = Hopwise({"https://a.example/robots.txt": (404, {}, ""), "https://a.example/go": (302, {"location": "HTTP://a.example/x"}, "")})
     assert mk(down)[0].web("https://a.example/go")["status"] == "REFUSED_BY_GUARD" and "http://a.example/x" not in [c.lower() for c in down.calls]
+
+
+def test_a_robots_read_that_ran_out_of_time_is_not_kept_for_the_origin():
+    calls = []
+
+    def net(url, method="GET", headers=None, *, follow_redirects=True, deadline=None):
+        calls.append(url)
+        if url == "https://a.example/robots.txt":
+            raise TimeoutError("the overall deadline of this page fetch has passed")
+        return Resp(200, ARTICLE, HTML, url)
+    r = mk(net)[0]
+    run = cr._Run(r, "web", "https://a.example/p")
+    assert r._robots_allows(run, "https://a.example/p") is False
+    assert "https://a.example" not in run.robots
