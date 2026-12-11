@@ -95,6 +95,25 @@ def test_questions_tags_abstention_and_short_lines_are_unchecked_but_not_counted
     assert out["header"]["unchecked_untagged"] == 0
 
 
+def test_a_short_declarative_sentence_is_a_claim_under_strict_untagged_and_a_short_line_otherwise(fx):
+    short = ["Inflation fell.", "prices fell.", "all good."]
+    default = gate(fx, short)
+    assert [r["reason"] for r in default["sentences"] if r["text"].strip() != "Inflation fell."] == ["too short to be a claim"] * 2
+    strict = gate(fx, short, strict_untagged=True)
+    for r in strict["sentences"]:
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), r["text"]
+    kept = gate(fx, ["Did prices fall?", "[opinion] prices fell.", "Not found in the fetched sources."], strict_untagged=True)
+    assert all(r["label"] == "NON-FACTUAL" and r["checked"] is False for r in kept["sentences"])      # questions, tags and abstention lines stay
+
+
+def test_a_number_written_as_a_fraction_or_a_number_character_is_factual_like_any_number(fx):
+    for sentence in ("about ½ of them agreed", "we saw ⅔ of the voters turn up late", "the ratio was 1² to 3"):
+        r = gate(fx, [sentence])["sentences"][0]
+        assert (r["label"], r["gate"], r["checked"]) == ("UNSUPPORTED", "G2", True), sentence
+    r = gate(fx, ["[opinion] about ½ of them agreed"])["sentences"][0]
+    assert r["label"] == "UNSUPPORTED" and any("tag opinion ignored" in f for f in r["flags"])
+
+
 def test_strict_untagged_makes_every_uncited_declarative_sentence_unsupported_at_g2(fx):
     facts = [s for s, k in UNCITED if k == "fact"]
     opinions = [s for s, k in UNCITED if k == "opinion"]

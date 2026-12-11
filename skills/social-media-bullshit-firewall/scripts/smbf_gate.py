@@ -1077,11 +1077,14 @@ def evaluate_sentence(ctx: Context, unit: dict, idx: int, lang: str, strict_unta
     words = re.findall(r"\w+", clean, re.UNICODE)
     lang_s = detect_lang(clean) if lang == "auto" else lang
     anchors = extract_anchors(clean, lang_s)
-    has_digit_anchor = bool(anchors["quantities"] or anchors["dates"] or anchors["years"] or anchors["times"])
+    # a number written as a fraction or another number character (a half sign, a superscript) is a number like any other
+    has_digit_anchor = bool(anchors["quantities"] or anchors["dates"] or anchors["years"] or anchors["times"]
+                            or any(unicodedata.category(c) in ("No", "Nl") for c in clean))
     has_name = bool(anchors["names"])
     if _ABSTAIN.search(clean) and not cites and not bad and not has_digit_anchor and not has_name:
         return dict(res, label="NON-FACTUAL", reason="abstention line", checked=False)
-    if len(words) < 3 and not cites and not bad and not has_digit_anchor and not has_name:
+    short_declarative = strict_untagged and len(words) >= 2 and clean.rstrip().endswith(".")       # "Inflation fell." is a claim
+    if len(words) < 3 and not cites and not bad and not has_digit_anchor and not has_name and not short_declarative:
         return dict(res, label="NON-FACTUAL", reason="too short to be a claim", checked=False)
     if tag and not has_digit_anchor:
         return dict(res, label="NON-FACTUAL", reason=f"tagged {tag}", checked=False)

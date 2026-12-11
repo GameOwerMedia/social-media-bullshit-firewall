@@ -123,6 +123,9 @@ Fixed
 - The injection scan keeps its own limit of 200 listed passages per rule and per reading; past it, the rest of the text is flagged,
   so a hidden instruction placed after a flood of plain ones cannot be cited.
 - A file given on the command line that is replaced between the check and the open (a link put in its place) is refused.
+- Answer gate: a sentence with a number written as a fraction or another number character (a half sign, a superscript) is factual like
+  any number, and with `--strict-untagged` a short declarative sentence ("Inflation fell.") is UNSUPPORTED like a longer one; questions,
+  tagged sentences and abstention lines keep their treatment.
 - The answer gate counts independence over origins the same way as the coverage report (a cluster or a publisher chains), so a
   publisher and a copy of its story on another site are one source and a sentence that cites only them is SINGLE-SOURCE.
 - Reading `run.json` and the other run files waits a moment (as the write side does) when another process is replacing the file on
