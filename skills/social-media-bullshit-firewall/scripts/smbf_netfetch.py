@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 
 import smbf_net
 
-__all__ = ["FetchError", "Refused", "Response", "make_fetcher", "address_problem", "url_problem", "user_instance_get"]
+__all__ = ["FetchError", "Refused", "Response", "make_fetcher", "address_problem", "url_problem", "input_problem", "user_instance_get"]
 
 DEFAULT_TIMEOUT = 20.0
 DEFAULT_MAX_BYTES = 2_000_000
@@ -70,18 +70,21 @@ _CGNAT_TOP_10_BITS = 0b0110010001           # 100.64.0.0/10, the shared address 
 
 
 class FetchError(Exception):
-    """A transport failure. ``code`` is one of TIMEOUT, DNS, CONNECT, TLS, TOO_MANY_REDIRECTS, BAD_RESPONSE."""
+    """A transport failure. ``code`` is one of TIMEOUT, DNS, CONNECT, TLS, TOO_MANY_REDIRECTS, BAD_RESPONSE. DNS with ``nxdomain``
+    set means the name definitely does not exist."""
 
-    def __init__(self, message: str, code: str = "CONNECT"):
+    def __init__(self, message: str, code: str = "CONNECT", nxdomain: bool = False):
         super().__init__(message)
         self.code = code
+        self.nxdomain = nxdomain
 
 
 class Refused(FetchError):
-    """The address guard refused the destination. Final: never read it as 'no answer'."""
+    """The address guard refused the destination. Final: never read it as 'no answer'. Its code is REFUSED_BY_GUARD, or BAD_INPUT
+    for a redirect target that is not an http or https address, holds credentials or is malformed."""
 
-    def __init__(self, message: str):
-        super().__init__(message, "REFUSED_BY_GUARD")
+    def __init__(self, message: str, code: str = "REFUSED_BY_GUARD"):
+        super().__init__(message, code)
 
 
 @dataclass
@@ -107,8 +110,9 @@ def address_problem(addr: str) -> str | None:
     return f"non-public address {ip}"
 
 
-def url_problem(url) -> str | None:
-    """String-level checks only (no DNS)."""
+def input_problem(url) -> str | None:
+    """Why a URL is not an address at all: empty, malformed, a host name that cannot be encoded, a scheme other than http and
+    https, no host, credentials. A caller answers BAD_INPUT for these, never a guard refusal and never an internal error."""
     if not isinstance(url, str) or not url or len(url) > 2048:
         return "empty or over-long URL"
     if any(ord(c) < 33 or ord(c) == 127 for c in url):
@@ -124,6 +128,20 @@ def url_problem(url) -> str | None:
         return "no host in the URL"
     if p.username is not None or p.password is not None:
         return "credentials in the URL are not allowed"
+    try:
+        p.hostname.encode("idna")
+    except UnicodeError:
+        return "the host name cannot be encoded"
+    return None
+
+
+def url_problem(url) -> str | None:
+    """String-level checks only (no DNS): ``input_problem`` and the port and local-name rules of the guard."""
+    why = input_problem(url)
+    if why:
+        return why
+    p = urllib.parse.urlsplit(url)
+    port = p.port
     if port is not None and port not in ALLOWED_PORTS:
         return f"port {port} is not allowed"
     if smbf_net.is_local_name(p.hostname):
@@ -135,7 +153,7 @@ def _resolve(host: str, port: int) -> list[str]:
     try:
         return smbf_net.resolve(host, port)
     except socket.gaierror as exc:
-        raise FetchError(f"DNS failure for {host}: {exc}", "DNS") from None
+        raise FetchError(f"DNS failure for {host}: {exc}", "DNS", nxdomain=exc.errno == socket.EAI_NONAME) from None
     except UnicodeError:
         raise FetchError("host name cannot be encoded", "DNS") from None
     except OSError as exc:
@@ -286,6 +304,9 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
         for _hop in range(max_redirects + 1):
             if clock() > deadline_at:
                 raise FetchError("overall deadline reached before the next request", "TIMEOUT")
+            bad = input_problem(current)
+            if bad:
+                raise Refused(bad, "BAD_INPUT")          # final like a refusal, but the caller answers BAD_INPUT: the target is not an address
             why = url_problem(current)
             if why:
                 raise Refused(why)
@@ -354,6 +375,8 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
                     current = nxt
                     continue
                 raw = b"" if method == "HEAD" else _read_body(resp, max_bytes, deadline_at, clock, host, sock, timeout)
+                if dog is not None and dog.fired.is_set():       # the connection was shut at the deadline: a short read is not the end of the body
+                    raise FetchError(f"overall deadline reached while reading {host}", "TIMEOUT")
             except FetchError:
                 raise                      # a refusal or a failure raised in here (the downgrade refusal, the deadline) keeps its type and message
             except (socket.timeout, OSError, http.client.HTTPException) as exc:
@@ -375,9 +398,10 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
 
     def target_check(url: str) -> str | None:
         """Why ``url`` must not be handed to a third party (an archive service, a reader proxy), or None. The URL rules and the
-        address rules of the fetcher itself; a name is resolved once and every address it has must be public. A name that
-        does not resolve at all is nothing to refuse (a site that is gone is what an archive is for); a lookup that does not
-        answer in time cannot be judged and is refused."""
+        address rules of the fetcher itself; a name is resolved once and every address it has must be public. The check fails
+        closed: a lookup that timed out, was refused because too many are waiting, failed temporarily or returned no address
+        cannot be judged and refuses. The one failure that does not refuse is a definite "this name does not exist" (a site that
+        is gone is what an archive is for); such a URL is never fetched directly."""
         why = url_problem(url)
         if why:
             return why
@@ -389,9 +413,17 @@ def make_fetcher(*, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = DEFAULT_M
             try:
                 addrs = _lookup(resolve, host, p.port or (443 if p.scheme == "https" else 80), deadline_default)
             except FetchError as exc:
-                return None if exc.code == "DNS" else f"{host}: {exc}"
+                if exc.code == "DNS" and exc.nxdomain:
+                    return None
+                return f"{host}: the name could not be checked: {exc}"
+            except socket.gaierror as exc:                     # a resolver that raises the system error itself
+                if exc.errno == socket.EAI_NONAME:
+                    return None
+                return f"{host}: the name could not be checked: {exc}"
             except (OSError, UnicodeError):
-                return None
+                return f"{host}: the name could not be checked"
+            if not addrs:
+                return f"{host}: the name has no address to check"
         for a in addrs:
             bad = address_problem(a)
             if bad:

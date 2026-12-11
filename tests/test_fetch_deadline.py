@@ -232,7 +232,7 @@ def test_a_name_that_points_at_a_private_address_is_not_handed_on(url):
 def test_a_public_name_and_a_name_that_does_not_resolve_are_handed_on():
     def resolve(host, port):
         if host == "gone.example":
-            raise nf.FetchError("no such host", "DNS")
+            raise nf.FetchError("no such host", "DNS", nxdomain=True)
         return ["93.184.216.34"]
     f = nf.make_fetcher(resolver=resolve)
     assert f.target_check("https://news.example/story") is None
@@ -247,3 +247,95 @@ def test_a_lookup_that_does_not_answer_is_not_judged_public():
         assert "deadline" in f.target_check("https://slow.example/")
     finally:
         gate.set()
+
+
+# ---- a body that ends because the deadline shut the connection is not a finished body
+
+def test_a_short_read_after_the_watchdog_fired_is_a_timeout_not_the_end_of_the_body():
+    clk, sock = Tick(), FakeSock()
+
+    class Stalls(FakeResponse):
+        def read1(self, n=-1):
+            if self.chunks:
+                return self.chunks.pop(0)
+            time.sleep(0.6)                                  # the server stalls; the watchdog shuts the socket; the read comes back empty
+            return b""
+    resp = Stalls(sock, clk, 0.0, [b"User-agent: *\nAllow: /\n"])
+    f = nf.make_fetcher(resolver=resolver, opener=lambda *a: FakeConn(sock, resp, clk, 0.0), clock=clk, timeout=20, deadline=0.2)
+    with pytest.raises(nf.FetchError) as e:
+        f("https://example.com/robots.txt")
+    assert e.value.code == "TIMEOUT"
+
+
+def test_a_body_that_ends_before_the_deadline_is_returned_whole():
+    clk, sock = Tick(), FakeSock()
+    resp = FakeResponse(sock, clk, 0.0, [b"abc"])
+    f = nf.make_fetcher(resolver=resolver, opener=lambda *a: FakeConn(sock, resp, clk, 0.0), clock=clk, timeout=20, deadline=5)
+    assert f("https://example.com/").body == b"abc"
+
+
+# ---- a name that cannot be judged is not handed on
+
+def test_a_name_whose_lookup_failed_in_any_way_but_does_not_exist_is_refused():
+    def failing(exc):
+        def resolve(host, port):
+            raise exc
+        return nf.make_fetcher(resolver=resolve)
+    for exc in (nf.FetchError("temporary failure", "DNS"), nf.FetchError("timed out", "TIMEOUT"), OSError("resolver down"),
+                socket.gaierror(socket.EAI_AGAIN, "temporary failure in name resolution")):
+        assert "could not be checked" in failing(exc).target_check("https://db.internal.example/"), exc
+    assert failing(socket.gaierror(socket.EAI_NONAME, "no such name")).target_check("https://gone.example/") is None
+    assert failing(nf.FetchError("no such host", "DNS", nxdomain=True)).target_check("https://gone.example/") is None
+    assert "no address" in nf.make_fetcher(resolver=lambda h, p: []).target_check("https://empty.example/")
+
+
+def test_the_default_resolver_marks_only_a_missing_name_as_missing(monkeypatch):
+    def lookup(err):
+        def resolve(host, port):
+            raise socket.gaierror(err, "x")
+        monkeypatch.setattr(nf.smbf_net, "resolve", resolve)
+        with pytest.raises(nf.FetchError) as e:
+            nf._resolve("a.example", 80)
+        return e.value
+    assert lookup(socket.EAI_NONAME).nxdomain is True
+    assert lookup(socket.EAI_AGAIN).nxdomain is False
+
+
+def test_a_lookup_refused_because_too_many_are_waiting_is_not_handed_on(monkeypatch):
+    held = []
+    while nf._LOOKUP_SLOTS.acquire(blocking=False):
+        held.append(1)
+    try:
+        f = nf.make_fetcher(resolver=resolver)
+        assert "could not be checked" in f.target_check("https://busy.example/")
+    finally:
+        for _ in held:
+            nf._LOOKUP_SLOTS.release()
+
+
+def test_a_host_name_that_cannot_be_encoded_is_bad_input_not_an_internal_error():
+    for url in ("https://" + "\u00e9" + "..example/", "https://" + "a" * 70 + ".example/"):
+        assert nf.input_problem(url) == "the host name cannot be encoded"
+        f = nf.make_fetcher(resolver=resolver)
+        assert f.target_check(url) == "the host name cannot be encoded"
+        with pytest.raises(nf.Refused) as e:
+            f(url)
+        assert e.value.code == "BAD_INPUT"
+
+
+def test_a_redirect_to_another_scheme_or_with_credentials_is_bad_input_but_a_downgrade_is_a_refusal():
+    clk, sock = Tick(), FakeSock()
+
+    class Redirect(FakeResponse):
+        def __init__(self, loc):
+            super().__init__(sock, clk, 0.0, [])
+            self.loc = loc
+            self.status = 302
+
+        def getheaders(self):
+            return [("Location", self.loc)]
+    for loc, code in (("ftp://a.example/x", "BAD_INPUT"), ("https://u:p@a.example/x", "BAD_INPUT"), ("HTTP://a.example/x", "REFUSED_BY_GUARD")):
+        f = nf.make_fetcher(resolver=resolver, opener=lambda *a, loc=loc: FakeConn(sock, Redirect(loc), clk, 0.0), clock=clk)
+        with pytest.raises(nf.Refused) as e:
+            f("https://example.com/")
+        assert e.value.code == code, loc
