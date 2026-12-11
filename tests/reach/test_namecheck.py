@@ -1052,3 +1052,23 @@ def test_every_test_of_a_json_field_signal_must_hold_and_one_without_a_test_neve
     assert hit(path="a", exists=True, contains="x") and not hit(path="a", exists=True, contains="y")
     assert hit(path="b", exists=True) and not hit(path="b", non_empty=True) and not hit(path="c", exists=True)
     assert not hit(path="a", exists=False)
+
+
+@pytest.mark.parametrize("body", [
+    '{"login":"alice","message":"Please sign in to continue","message":"ok"}',          # the repeated key ends on a harmless value
+    '{"message":"you must be logged in","login":"alice","message":""}',
+    '{"login":"alice","a":{"x":"please log in","x":1},"b":[{"y":"log in to view","y":null}]}',
+    '{"login":"alice","pl\\u0065ase sign in":1,"please sign in":2,"please sign in":3}',   # the phrase is the repeated key
+    '{"login":"alice","a":"you must be logged in","a":"fine","a":"fine","a":"fine"}',
+])
+def test_a_sign_in_phrase_under_a_repeated_key_is_no_answer(body):
+    r = _github(body)
+    assert (r["state"], r["error_code"]) == (h.BLOCKED, "LOGIN_REQUIRED"), (body[:80], r)
+    assert h._json_sign_in(h.json.loads(body, object_pairs_hook=h._object)) is not None
+
+
+def test_a_repeated_key_is_read_as_its_last_value_and_a_plain_answer_is_unchanged():
+    obj = h.json.loads('{"login":"alice","login":"bob","n":{"a":1,"a":2}}', object_pairs_hook=h._object)
+    assert obj["login"] == "bob" and obj["n"]["a"] == 2 and obj == {"login": "bob", "n": {"a": 2}}
+    assert _github('{"login":"alice","message":"ok","message":"fine"}')["state"] == h.EXISTS
+    assert h._json_sign_in(h.json.loads('{"a":["fine",{"b":"fine","b":"fine"}]}', object_pairs_hook=h._object)) is None
