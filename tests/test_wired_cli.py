@@ -81,7 +81,7 @@ def test_a_research_fetch_the_guard_refuses_makes_no_connection(capsys, tmp_path
     assert run(capsys, "research", "init", "--run", runf, "--question", "q")[0] == 0
     for url in ("http://127.0.0.1/admin", "http://10.0.0.5/x", "http://example.com:8080/x", "file:///etc/hosts", "http://169.254.169.254/"):
         code, out, _ = jrun(capsys, "research", "fetch", "--run", runf, "--url", url)
-        assert code == 1 and "refused" in json.dumps(out), url
+        assert code == (2 if url.startswith("file:") else 1) and "refused" in json.dumps(out), url      # another scheme is bad input (2), a policy refusal is 1
 
 
 def test_research_errors_are_one_clean_line(capsys, tmp_path):

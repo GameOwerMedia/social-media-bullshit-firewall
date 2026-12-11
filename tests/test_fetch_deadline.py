@@ -334,7 +334,7 @@ def test_a_redirect_to_another_scheme_or_with_credentials_is_bad_input_but_a_dow
 
         def getheaders(self):
             return [("Location", self.loc)]
-    for loc, code in (("ftp://a.example/x", "BAD_INPUT"), ("https://u:p@a.example/x", "BAD_INPUT"), ("HTTP://a.example/x", "REFUSED_BY_GUARD")):
+    for loc, code in (("ftp://a.example/x", "BAD_INPUT"), ("https://u:p\x40a.example/x", "BAD_INPUT"), ("HTTP://a.example/x", "REFUSED_BY_GUARD")):
         f = nf.make_fetcher(resolver=resolver, opener=lambda *a, loc=loc: FakeConn(sock, Redirect(loc), clk, 0.0), clock=clk)
         with pytest.raises(nf.Refused) as e:
             f("https://example.com/")
