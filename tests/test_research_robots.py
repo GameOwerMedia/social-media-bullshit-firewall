@@ -1,5 +1,5 @@
 """research fetch follows the same robots.txt policy as the readers (smbf_robots): 4xx = no rules, 5xx / unreachable /
-off-host redirect = the page is not fetched and the result says it could not check, a long file is read as far as it goes,
+off-host redirect = the page is not fetched and the result says it could not check, a file cut at the read limit is could-not-check,
 a guard refusal is final. The opt-out is a command-line option; the MCP server never sets it. Offline: a fake fetcher."""
 import json
 
@@ -71,16 +71,15 @@ def test_a_disallow_rule_blocks_with_its_own_code(tmp_path):
     assert out["robots"] == "DISALLOWED_BY_ROBOTS" and "disallows this path" in out["refused"] and net.calls == [ROBOTS]
 
 
-def test_a_long_robots_file_is_read_as_far_as_it_goes(tmp_path):
+def test_a_robots_file_that_was_cut_at_the_read_limit_is_could_not_check(tmp_path):
     pad = "# padding\n" * 50
-    net = Net((200, "User-agent: *\nAllow: /\n" + pad, {"truncated": True}))
-    eng, st = engine(tmp_path / "a", net)
-    assert "source" in eng.fetch(PAGE)
-    net = Net((200, "User-agent: *\nDisallow: /bridge\n" + pad, {"truncated": True}))
-    eng, st = engine(tmp_path / "b", net)
-    assert eng.fetch(PAGE)["robots"] == "DISALLOWED_BY_ROBOTS"
-    net = Net((200, "User-agent: *\nDisallow: /brid", {"truncated": True}))              # a rule cut in the middle is dropped
-    eng, st = engine(tmp_path / "c", net)
+    for n, body in enumerate(("User-agent: *\nAllow: /\n" + pad, "User-agent: *\nDisallow: /bridge\n" + pad, "User-agent: *\nDisallow: /brid")):
+        net = Net((200, body, {"truncated": True}))               # the rules of the part that was not read are not guessed
+        eng, st = engine(tmp_path / str(n), net)
+        out = eng.fetch(PAGE)
+        assert out["robots"] == "ROBOTS_UNCHECKED" and "longer than the read limit" in out["refused"] and net.calls == [ROBOTS]
+    net = Net((200, "User-agent: *\nAllow: /\n"))
+    eng, st = engine(tmp_path / "whole", net)
     assert "source" in eng.fetch(PAGE)
 
 

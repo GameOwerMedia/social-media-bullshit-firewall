@@ -5,8 +5,9 @@ robots.txt through the guarded fetcher and hands the answer to ``judge``.
   * a 5xx answer, an unreachable file, an off-host redirect or any other unusable answer means the rules are unknown:
     UNCHECKED, so the page is not fetched, and it is said as "could not read robots.txt, assumed disallowed", never as "the
     site disallows" and never as a missing page;
-  * a file that was read is parsed as far as it goes (the read limit is at least the 500 KiB that RFC 9309 asks for); a rule
-    that was cut in the middle of a line is dropped; a rule that disallows the path is DISALLOWED, otherwise ALLOWED.
+  * a file that was read whole is parsed: a rule that disallows the path is DISALLOWED, otherwise ALLOWED;
+  * a file longer than the read limit (at least the 500 KiB that RFC 9309 asks for) is cut: only its complete lines are kept
+    and the rules of the rest are not guessed, so the page is not fetched (UNCHECKED), whatever the first part says.
 
 The opt-out (ignore robots for one call) is a command-line option of the readers and of ``research fetch``; no MCP tool has it.
 """
@@ -40,13 +41,10 @@ def judge(status, text: str | None, truncated: bool, url: str, agent: str) -> tu
         return ALLOWED, f"robots.txt answered HTTP {status}: no rules, the page fetch decided"
     if not 200 <= status < 300:
         return UNCHECKED, UNCHECKED_TEXT.format(host=host, why=f"HTTP {status}")
-    lines = (text or "").splitlines()
-    if truncated and lines:
-        lines = lines[:-1]                       # the last line may be cut in the middle: never read half a rule
+    if truncated:                                # a cut file: the rules of the part that was not read are unknown, never guessed
+        return UNCHECKED, UNCHECKED_TEXT.format(host=host, why="longer than the read limit")
     rp = urllib.robotparser.RobotFileParser()
-    rp.parse(lines)
+    rp.parse((text or "").splitlines())
     if not rp.can_fetch(agent, url):
         return DISALLOWED, DISALLOWED_TEXT.format(host=host, agent=agent)
-    if truncated:
-        return ALLOWED, "robots.txt is longer than the read limit: its rules were read as far as the limit, the rest was not read"
     return ALLOWED, "robots.txt allows this path"
