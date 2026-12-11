@@ -46,6 +46,7 @@ from pathlib import Path
 _HERE = str(Path(__file__).resolve().parent)         # this folder first, so the shared robots policy loads under python -I too
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+import smbf_proc  # noqa: E402
 import smbf_robots  # noqa: E402
 
 __version__ = "0.1.0"
@@ -527,23 +528,16 @@ class _Run:
                 "rate_limit": self.rate_limit, "notes": self.notes, "third_party": self.third_party, "notice": NOTICE}
 
 
-class _OutputTooLarge(Exception):
-    """The tool wrote more than YTDLP_MAX_OUT bytes to stdout."""
+_OutputTooLarge = smbf_proc.OutputTooLarge
 
 
 def _default_runner(argv, env, cwd, timeout):
-    """Run the tool with its output going to two files in the private working folder (``cwd``, removed afterwards), not into
-    this process's memory, and read back at most YTDLP_MAX_OUT bytes of stdout and 20 000 of stderr. More stdout than the limit
-    is ``_OutputTooLarge``, never a silently cut document. The child is ended after ``timeout`` seconds."""
-    out_path, err_path = os.path.join(cwd, ".smbf-stdout"), os.path.join(cwd, ".smbf-stderr")
-    with open(out_path, "wb") as fo, open(err_path, "wb") as fe:
-        p = subprocess.run(argv, stdout=fo, stderr=fe, timeout=timeout, cwd=cwd, env=env, stdin=subprocess.DEVNULL, shell=False)
-    with open(out_path, "rb") as f:
-        out = f.read(YTDLP_MAX_OUT + 1)
-    if len(out) > YTDLP_MAX_OUT:
-        raise _OutputTooLarge()
-    with open(err_path, "rb") as f:
-        return p.returncode, out, f.read(20_000)
+    """Run the tool with its output going to two files in the private working folder (``cwd``, removed afterwards) and read back
+    at most YTDLP_MAX_OUT bytes of stdout and 20 000 of stderr. The files are watched while the child runs: more than
+    YTDLP_MAX_OUT bytes of stdout (or a million of stderr) ends the child and is ``_OutputTooLarge``, never a silently cut
+    document and never a disk filled until the timeout. The child is ended after ``timeout`` seconds. The runner itself lives
+    in smbf_proc: this module starts no process."""
+    return smbf_proc.run_capped(argv, env, cwd, timeout, YTDLP_MAX_OUT)
 
 
 def _in_dir(path: str, directory: str) -> bool:

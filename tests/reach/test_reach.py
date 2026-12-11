@@ -1243,6 +1243,23 @@ def test_the_default_runner_reads_a_bounded_amount_of_output(tmp_path, monkeypat
         cr._default_runner([sys.executable, "-I", "-c", "import time; time.sleep(60)"], env, cwd, 1)
 
 
+def test_a_child_that_never_stops_writing_is_ended_when_its_output_passes_the_cap_on_disk(tmp_path, monkeypatch):
+    import time
+    monkeypatch.setattr(cr, "YTDLP_MAX_OUT", 200_000)
+    env = dict(os.environ)
+    endless = "import sys, time\nwhile True:\n    sys.stdout.buffer.write(b'x' * 50_000); sys.stdout.flush(); time.sleep(0.01)"
+    t0 = time.monotonic()
+    with pytest.raises(cr._OutputTooLarge):
+        cr._default_runner([sys.executable, "-I", "-c", endless], env, str(tmp_path), 60)       # the 60 s timeout is not what ends it
+    assert time.monotonic() - t0 < 20
+    size = os.path.getsize(tmp_path / ".smbf-stdout")
+    time.sleep(0.5)
+    assert os.path.getsize(tmp_path / ".smbf-stdout") == size < 60_000_000          # the file stopped growing, far below what a minute of writing would be: the child is gone
+    noisy = "import sys, time\nwhile True:\n    sys.stderr.write('e' * 50_000); sys.stderr.flush(); time.sleep(0.01)"
+    with pytest.raises(cr._OutputTooLarge):
+        cr.smbf_proc.run_capped([sys.executable, "-I", "-c", noisy], env, str(tmp_path), 60, 100_000, max_err=200_000)
+
+
 def test_youtube_output_beyond_the_limit_is_a_broken_answer_not_a_cut_document(tmp_path):
     exe, _ = ytdlp_stub(tmp_path)
 

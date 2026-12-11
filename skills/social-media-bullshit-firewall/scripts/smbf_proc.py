@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 import smbf_tools
 
@@ -90,3 +91,52 @@ def run(cmd, timeout=60, env=None, cwd=None):
                 out, err = "", ""
             return 124, out or "", (err or "") + f"timed out after {timeout}s"
         return p.returncode, out, err
+
+
+class OutputTooLarge(Exception):
+    """The child wrote more than its cap to stdout or stderr; it was ended and none of its output is to be used."""
+
+
+def run_capped(argv, env, cwd, timeout, max_out, max_err=1_000_000, read_err=20_000):
+    """Run a program with its output going to two files in ``cwd`` and return (code, stdout bytes, first ``read_err`` bytes of
+    stderr). The files are watched while the child runs: when stdout passes ``max_out`` or stderr passes ``max_err`` bytes the
+    whole process tree is ended and OutputTooLarge is raised, so a runaway child cannot fill the disk; after ``timeout``
+    seconds it is ended and subprocess.TimeoutExpired is raised. Never through a shell, stdin closed."""
+    out_path, err_path = os.path.join(cwd, ".smbf-stdout"), os.path.join(cwd, ".smbf-stderr")
+    too_large, timed_out = None, False
+    with open(out_path, "wb") as fo, open(err_path, "wb") as fe:
+        p = subprocess.Popen([str(a) for a in argv], stdout=fo, stderr=fe, stdin=subprocess.DEVNULL, cwd=cwd, env=env, shell=False,
+                             **_spawn_kwargs())
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                p.wait(timeout=0.05)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if os.path.getsize(out_path) > max_out:
+                too_large = "stdout"
+            elif os.path.getsize(err_path) > max_err:
+                too_large = "stderr"
+            timed_out = time.monotonic() > end
+            if too_large or timed_out:
+                if not kill_tree(p.pid) or p.poll() is None:
+                    try:
+                        p.kill()
+                    except OSError:
+                        pass
+                try:
+                    p.wait(timeout=10)
+                except subprocess.SubprocessError:
+                    pass
+                break
+    if too_large is None and os.path.getsize(out_path) > max_out:
+        too_large = "stdout"
+    if too_large:
+        raise OutputTooLarge(too_large)
+    if timed_out:
+        raise subprocess.TimeoutExpired(list(argv), timeout)
+    with open(out_path, "rb") as f:
+        out = f.read(max_out + 1)
+    with open(err_path, "rb") as f:
+        return p.returncode, out, f.read(read_err)
