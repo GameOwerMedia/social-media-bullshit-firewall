@@ -35,6 +35,9 @@ the report schema, the BULLSHIT LEVEL (0-999) and the rendered report.
   smbf.py template [--url U] | validate R | level R | render R [--lang en|pl]
   smbf.py judge-pack R | cross-exam [--report R [--out R2]] [--a A --family-a F] [--b B --family-b F]
                                      (two judges from two DIFFERENT model families; the report says VERIFIED, SINGLE_FAMILY or UNVERIFIED)
+  smbf.py modules [--json]                    the optional modules: money, trend, career, ads, reviews, call_spbf, catfish, youtube, guru, deepfake
+  smbf.py <module> [--text T | --file F | --input JSON] ...   one module on its own (docs/modules.md); smbf.py check ... --module NAMES | --modules auto
+  smbf.py family <report.json> [--write]      the bf.verdict/1 block of a report (the family contract), the same one report.json carries
   smbf.py doctor [--require NAMES] | mcp [--list]
 
 Read-only: no login, no cookies, no posting, no CAPTCHA solving, no paywall bypass. --stealth is
@@ -67,6 +70,7 @@ import smbf_handles as H  # noqa: E402
 import smbf_ingest as I  # noqa: E402
 import smbf_gate as GT  # noqa: E402
 import smbf_media as ME  # noqa: E402
+import smbf_modules as MD  # noqa: E402
 import smbf_namecheck as NC  # noqa: E402
 import smbf_reach as RC  # noqa: E402
 import smbf_rating as RT  # noqa: E402
@@ -209,8 +213,14 @@ def cmd_check(a):
     domains = None
     if a.domains and not a.offline:
         domains = [D.analyze(u) for u in D.links_in(ing["text"])[:5]]
-    rep = build_draft(ing, url=a.url, satire=a.satire, posts=_load_json(a.posts), account=_load_json(a.account),
+    posts = _load_json(a.posts)
+    rep = build_draft(ing, url=a.url, satire=a.satire, posts=posts, account=_load_json(a.account),
                       media_meta=_load_json(a.media_meta), domains=domains, media=media, teardown=teardown)
+    try:
+        _check_modules(a, ing, rep, posts, media)
+    except ValueError as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
     if a.rating:
         if a.author:
             rep["subject"]["author_handle"] = a.author.lstrip("@")
@@ -224,6 +234,7 @@ def cmd_check(a):
             rep["influencer_rating"] = rt["rating"]
         else:
             rep["limitations"].append(f"Influencer rating {rt.get('status')}: {rt.get('note', '')}".strip())
+    rep["family"] = S.family_block(rep)
     (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     md = R.render(rep, lang=a.lang)
     (out / "report.md").write_text(md, encoding="utf-8")
@@ -233,6 +244,69 @@ def cmd_check(a):
         print(md)
     print(f"written: {out}", file=sys.stderr)
     return 0
+
+
+def _names(chunks) -> list:
+    return [n.strip() for chunk in (chunks or []) for n in str(chunk).split(",") if n.strip()]
+
+
+def _default_module_inputs(name, ing, a, posts, media) -> dict:
+    """What a check gives a module by default; --module-input NAME=FILE adds or replaces keys."""
+    text = ing.get("text") or ""
+    if name in ("money", "ads", "reviews", "guru"):
+        return {"text": text, "location": "post"}
+    if name == "career":
+        return {"post": text, "url": a.url}
+    if name == "trend":
+        return {"posts": posts or []}
+    if name == "youtube":
+        return {"url": a.url, "title": ing.get("title"), "description": text}
+    if name == "deepfake":
+        return {"provenance": media[0]} if media else {}
+    if name == "call_spbf":
+        return {"text": text, "kind": "ads"}
+    return {}
+
+
+def _check_modules(a, ing, rep, posts, media):
+    """Run the modules a check asked for (--module NAMES, --modules auto) and put their results in rep["modules"]. A report that asks for
+    none has no "modules" key and is scored and rendered exactly as before. Raises ValueError for an unknown module or a bad input file."""
+    explicit = _names(getattr(a, "module", None))
+    unknown = [n for n in explicit if n not in MD.MODULES]
+    if unknown:
+        raise ValueError(f"unknown module {', '.join(unknown)}; the modules are: {', '.join(MD.MODULES)}")
+    chosen = {n: "asked for with --module" for n in explicit}
+    if getattr(a, "modules", None) == "auto":
+        for c in MD.select_modules(text=ing.get("text") or "", url=a.url or "", platform=rep["subject"].get("platform"), posts=posts, media=media):
+            chosen.setdefault(c["module"], c["reason"])
+    given = {}
+    for spec in getattr(a, "module_input", None) or []:
+        name, _, path = spec.partition("=")
+        if name not in MD.MODULES or not path:
+            raise ValueError(f"--module-input wants NAME=FILE with a module name, got {spec!r}")
+        data = _load_json(path)
+        if not isinstance(data, dict):
+            raise ValueError(f"--module-input {name}: the file must hold a JSON object")
+        given[name] = data
+        chosen.setdefault(name, "its input was given with --module-input")
+    if not chosen:
+        return
+    order = {n: i for i, n in enumerate(MD.MODULES)}
+    results = []
+    for name in sorted(chosen, key=order.get):
+        inputs = {**_default_module_inputs(name, ing, a, posts, media), **given.get(name, {})}
+        ctx = MD.build_ctx(ocr=bool(inputs.get("screenshots")), exiftool=bool(inputs.get("screenshots")),
+                           youtube=(name == "youtube" and not a.offline))
+        res = MD.run_module(name, inputs, ctx)
+        res["data"] = {**res.get("data", {}), "selected_because": chosen[name]}
+        results.append(res)
+        print(f"module {name}: {res['status']} ({chosen[name]})", file=sys.stderr)
+        for k, d in enumerate((res.get("data") or {}).get("claim_drafts") or []):
+            if name == "youtube" and d.get("claim_type") == "FACT":
+                rep["claims"].append({"id": f"Y{k + 1}", "text": d["text"], "claim_type": "FACT", "centrality": 1, "researched": False, "evidence": [],
+                                      "hints": d.get("hints") or [], "location": d.get("timestamp") or "transcript", "verdict": "UNVERIFIABLE",
+                                      "confidence": "LOW", "rationale": "Not researched yet: drafted from the video transcript (youtube module)."})
+    rep["modules"] = results
 
 
 def _rating_for(target, platform, input_path, x_user, x_posts, history, comments, online, public, judges):
@@ -301,6 +375,87 @@ def cmd_rating(a):
     else:
         print(md, end="")
     return 0
+
+
+MODULE_TEXT_KEY = {"money": "text", "ads": "text", "reviews": "text", "guru": "text", "career": "post", "catfish": "chat", "youtube": "transcript",
+                   "call_spbf": "text"}
+EXIT_FOR_STATUS = {"OK": 0, "NO_INPUT": 2, "SKIPPED": 3, "BLOCKED_BY_SITE": 3, "FAILED": 3}
+
+
+def cmd_modules(a):
+    ts = ME.tool_status(versions=False)
+    info = MD.doctor_info(ts)
+    rows = [{"module": n, "title": m.title, "source": m.source, "summary": m.summary, "inputs": m.inputs, "dormant": m.dormant,
+             "auto": m.auto, "tools": info[n]["tools"], "note": info[n]["note"], "command": f"smbf.py {n.replace('_', '-')}"} for n, m in MD.MODULES.items()]
+    if a.json:
+        _print_json({"release": MD.RELEASE, "modules": rows})
+        return 0
+    print(f"SMBF {VERSION}: {len(rows)} optional modules (docs/modules.md). Each works offline on text you give it; evidence with a confidence, never a verdict.")
+    for r in rows:
+        tools = ", ".join(f"{t}={'yes' if ok else 'no'}" for t, ok in r["tools"].items())
+        print(f"\n{r['module']:<10} {r['title']}" + ("  [dormant]" if r["dormant"] else "") + f"\n  {r['summary']}\n  inputs: {r['inputs']}\n  run: {r['command']}"
+              + (f"\n  optional tools: {tools}" if tools else ""))
+    return 0
+
+
+def cmd_family(a):
+    rep = _load_json(a.report)
+    errs = S.validate(rep)
+    if errs:
+        print("invalid report: " + "; ".join(errs[:5]), file=sys.stderr)
+        return 1
+    block = S.family_block({k: v for k, v in rep.items() if k != "family"})
+    if a.write:
+        rep["family"] = block
+        Path(a.report).write_text(json.dumps(rep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"written: {a.report}", file=sys.stderr)
+    _print_json(block)
+    return 0
+
+
+def cmd_module(a):
+    name = a.cmd.replace("-", "_")
+    inputs = _load_json(a.input) if a.input else {}
+    if not isinstance(inputs, dict):
+        print("--input must hold a JSON object", file=sys.stderr)
+        return 2
+    text = _read_text(a)
+    if text is not None:
+        key = MODULE_TEXT_KEY.get(name)
+        if name == "career" and a.kind:
+            key = {"post": "post", "job": "job", "recruiter": "recruiter"}[a.kind]
+        if key is None:
+            print(f"the {name} module takes no --text; use --input FILE (inputs: {MD.MODULES[name].inputs})", file=sys.stderr)
+            return 2
+        inputs[key] = text
+    if name == "call_spbf" and a.kind in ("ads", "reviews"):
+        inputs["kind"] = a.kind
+    if getattr(a, "posts", None):
+        inputs["posts"] = _load_json(a.posts)
+    if getattr(a, "provenance", None):
+        inputs["provenance"] = _load_json(a.provenance)
+    for k in ("url", "title"):
+        if getattr(a, k, None):
+            inputs[k] = getattr(a, k)
+    if getattr(a, "screenshot", None):
+        inputs["screenshots"] = list(inputs.get("screenshots") or []) + [{"file": f} for f in a.screenshot]
+    if getattr(a, "no_redact", False):
+        inputs["redact"] = False
+    shots = bool(inputs.get("screenshots"))
+    ctx = MD.build_ctx(ocr=shots, exiftool=shots, youtube=(name == "youtube" and not a.offline))
+    res = MD.run_module(name, inputs, ctx)
+    fmt = getattr(a, "blocklist_format", None)
+    if fmt and name == "guru":
+        import smbf_guru
+        print(smbf_guru.blocklist(res, fmt), end="")
+        return EXIT_FOR_STATUS.get(res["status"], 3)
+    if a.out:
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"module-{name}.json").write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"written: {out}", file=sys.stderr)
+    _print_json(res)
+    return EXIT_FOR_STATUS.get(res["status"], 3)
 
 
 def cmd_claims(a):
@@ -618,6 +773,7 @@ def doctor_report(require=()) -> dict:
                      {"variable": RS.ENV_SEARXNG, "configured": bool(os.environ.get(RS.ENV_SEARXNG))}},
         "handle_check": {k: v for k, v in NC.doctor().items() if k in ("ok", "rules_version", "rules_sha256", "counts", "warnings")},
         "readers": {k: v["state"] for k, v in RC.READERS.items()},
+        "modules": MD.doctor_info(media),
         "cross_exam": X.env_status(),
         "stealth_default": False,
         "note": "A poster's IP address is not public; SMBF does not try to obtain it. Exit code 1 when a required thing is missing "
@@ -677,6 +833,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--rating-input", dest="rating_input", help="path to a JSON file with the rating input (docs/influencer-rating.md), e.g. X API public_metrics from the agent's tools")
     c.add_argument("--rating-online", dest="rating_online", action="store_true", help="fetch the author's public numbers from an allowed public API (Bluesky, Mastodon, YouTube with the user's own key)")
     c.add_argument("--public", action="store_true", help="I confirm the author is a public account (creator, brand, outlet, public figure)")
+    c.add_argument("--module", action="append", metavar="NAMES", help="add optional modules to the report (comma-separated): " + ", ".join(MD.MODULES))
+    c.add_argument("--modules", choices=("auto",), help="auto: add the modules the text calls for, each with the reason (deterministic; catfish and call_spbf are never added this way)")
+    c.add_argument("--module-input", dest="module_input", action="append", metavar="NAME=FILE", help="the full input object of a module from a JSON file (repeatable), e.g. catfish=chat.json")
     c.add_argument("--out")
     c.add_argument("--json", action="store_true")
     c.add_argument("--lang", choices=("en", "pl"), default="en")
@@ -793,6 +952,40 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--ocr", action="store_true")
     s.add_argument("--speech", action="store_true")
     s.set_defaults(fn=cmd_media)
+    s = sub.add_parser("modules", help="list the optional modules: what each reads, its inputs, its optional tools")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_modules)
+    s = sub.add_parser("family", help="the bf.verdict/1 block of a report (the family contract): level, parts, findings, signals, limits")
+    s.add_argument("report")
+    s.add_argument("--write", action="store_true", help="also write the block into the report file under the key family")
+    s.set_defaults(fn=cmd_family)
+    for name, m in MD.MODULES.items():
+        s = sub.add_parser(name.replace("_", "-"), help=m.summary)
+        text_args(s)
+        s.add_argument("--input", help="a JSON file with the full input object of the module (" + m.inputs + ")")
+        s.add_argument("--out", help="write module-" + name + ".json here")
+        if name in ("career", "call_spbf"):
+            s.add_argument("--kind", choices=("post", "job", "recruiter") if name == "career" else ("ads", "reviews"),
+                           help="what the text is" + (" (default: post)" if name == "career" else ""))
+        else:
+            s.set_defaults(kind=None)
+        if name == "trend":
+            s.add_argument("--posts", help="a JSON file with the posts to look at")
+        if name == "deepfake":
+            s.add_argument("--provenance", help="a JSON file with the provenance the media step read (smbf.py media FILE)")
+        if name == "youtube":
+            s.add_argument("--url")
+            s.add_argument("--title")
+            s.add_argument("--offline", action="store_true", help="do not read the video (yt-dlp): only the title and transcript you give")
+        else:
+            s.set_defaults(offline=True)
+        if name in ("money", "guru"):
+            s.add_argument("--screenshot", action="append", help="a local screenshot of results (repeatable); OCR and exiftool are used when installed")
+        if name == "guru":
+            s.add_argument("--blocklist-format", dest="blocklist_format", choices=("txt", "domains", "ublock"), help="print the local block list of the funnel's domains (for your own screen; nothing is reported or blocked)")
+        if name == "catfish":
+            s.add_argument("--no-redact", dest="no_redact", action="store_true", help="show the matched words unredacted")
+        s.set_defaults(fn=cmd_module)
     s = sub.add_parser("doctor", help="what is installed; exit code 1 when a required thing is missing (always Python 3.11+)")
     s.add_argument("--require", action="append", metavar="NAMES",
                    help="comma-separated optional things that must be present, else exit 1: " + ", ".join(REQUIRABLE))

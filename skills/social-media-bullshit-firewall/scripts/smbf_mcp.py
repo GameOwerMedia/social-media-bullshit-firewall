@@ -16,6 +16,9 @@ Tools (all read-only):
                                          The online options (VLM, downloads) are deliberately NOT exposed here: CLI flag only.
   influencer_rating(target, public, platform?, data?, online?, judges?)  INFLUENCER RATING (0-100, its own scale) of a PUBLIC account;
                                          offline from data (e.g. X API public_metrics from the agent's tools), online only from allowed public APIs.
+  analyze_module(module, input?)         one optional module (money, trend, career, ads, reviews, catfish, youtube, guru, deepfake) on text the
+                                         agent passes in; offline, no file path and no network; evidence with a confidence, never a verdict.
+                                         call_spbf (the dormant call to SPBF) is command-line only.
 
   research_start(question, name?, language?, date_from?)   open a research run (a folder under SMBF_HOME/research/<name>)
   research_plan(run, plan)               store the sub-questions you wrote
@@ -218,6 +221,51 @@ def influencer_rating(target: str = "", public: bool = False, platform: str | No
         return {"status": "OK", "rating": r, "markdown": RT.render(r), "judge_pack": RT.judge_pack(r) if r.get("cross_exam", {}).get("mode") != "CROSS" else None}
 
 
+PATH_KEYS = {"file", "files", "compare", "photo", "base_dir", "path", "paths", "dir"}
+MAX_MODULE_INPUT = 1_000_000
+
+
+def _path_key(obj, depth: int = 0):
+    """The first key that would make a module open a local file, or None. Over MCP a module reads only the text it is given."""
+    if depth > 12:
+        return "depth"
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).lower() == "provenance":
+                continue  # what the media step already read (the deepfake module only repeats it); a file name in it is a label, nothing is opened
+            if str(k).lower() in PATH_KEYS:
+                return str(k)
+            hit = _path_key(v, depth + 1)
+            if hit:
+                return hit
+    elif isinstance(obj, list):
+        for v in obj[:5000]:
+            hit = _path_key(v, depth + 1)
+            if hit:
+                return hit
+    return None
+
+
+def analyze_module(module: str, input: dict | None = None) -> dict:
+    """Run one optional module on the text the agent passes in, offline: money (income and return claims, a history of results), trend (posts with handles and times: is a topic pushed), career (post, job offer or recruiter message; LinkedIn is never fetched), ads and reviews (thin rules), catfish (a bio and the other person's chat, redacted), youtube (title and transcript you pasted), guru (the sales page text, funnel pages, testimonials, course content) and deepfake (a skeleton that only reports provenance already read). Returns {module, status OK|SKIPPED|BLOCKED_BY_SITE|NO_INPUT|FAILED, signals (id, kind, confidence, evidence, note), leads (manual), limits, data}: evidence with a confidence, never a verdict and never advice. No local file path is accepted over MCP (use the command line for a screenshot or a photo), nothing is fetched, and call_spbf is command-line only."""
+    import json
+
+    import smbf_modules as MD
+    if not isinstance(module, str) or module not in MD.MODULES:
+        return {"error": "module must be one of " + ", ".join(m for m, x in MD.MODULES.items() if not x.dormant)}
+    if MD.MODULES[module].dormant:
+        return {"error": f"{module} is not exposed over MCP: it runs on the command line, only when SPBF is configured"}
+    if input is not None and not isinstance(input, dict):
+        return {"error": "input must be an object (see the module's inputs in docs/modules.md)"}
+    bad = _path_key(input or {})
+    if bad:
+        return {"error": f"no file path over MCP (key {bad!r}): give the text itself, or use the command line for local files"}
+    if len(json.dumps(input or {}, default=str)) > MAX_MODULE_INPUT:
+        return {"error": f"input is larger than {MAX_MODULE_INPUT} bytes"}
+    with contextlib.redirect_stdout(sys.stderr):
+        return MD.run_module(module, input or {}, MD.build_ctx())
+
+
 def judge_pack(report: dict) -> dict:
     """The system and user prompt a judge model answers with JSON, for a finished report. The evidence is one delimited, untrusted block. Use it to be judge A yourself (answer it, then pass your answer and your own model family to cross_exam), or to hand it to another model."""
     errs = S.validate(report)
@@ -392,7 +440,7 @@ TOOLS = {"extract_claims": extract_claims, "analyze_signals": analyze_signals, "
          "research_start": research_start, "research_plan": research_plan, "research_results": research_results,
          "research_fetch": research_fetch, "research_read": research_read, "research_evidence": research_evidence,
          "research_gaps": research_gaps, "research_next_round": research_next_round, "gate": gate, "gate_judge_pack": gate_judge_pack,
-         "read_public": read_public}
+         "read_public": read_public, "analyze_module": analyze_module}
 
 
 def main() -> int:

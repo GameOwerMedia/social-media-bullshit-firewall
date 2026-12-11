@@ -11,7 +11,7 @@ import pytest
 SMBF = Path(__file__).resolve().parent.parent / "skills" / "social-media-bullshit-firewall" / "scripts" / "smbf.py"
 EXPECTED = {"extract_claims", "analyze_signals", "validate_report", "render_report", "check_post", "analyze_media", "teardown_video", "influencer_rating",
             "judge_pack", "cross_exam",
-            "research_start", "research_plan", "research_results", "research_fetch", "research_read", "research_evidence", "research_gaps", "research_next_round", "gate", "gate_judge_pack", "read_public"}
+            "research_start", "research_plan", "research_results", "research_fetch", "research_read", "research_evidence", "research_gaps", "research_next_round", "gate", "gate_judge_pack", "read_public", "analyze_module"}
 
 pytestmark = pytest.mark.skipif(importlib.util.find_spec("mcp") is None, reason="optional MCP SDK not installed")
 
