@@ -263,6 +263,14 @@ def test_ci_is_lean_pinned_and_fails_when_the_engine_does_not_run():
     assert set(re.findall(r"^\s*-\s*package-ecosystem:\s*(\S+)", dependabot, re.M)) == {"github-actions", "pip"}
 
 
+def test_the_windows_install_step_ends_with_an_explicit_exit_0():
+    """The runner ends a pwsh step with `exit $LASTEXITCODE`; the last command of this step exits 3 on purpose (a skipped module),
+    so without its own `exit 0` a step whose every check passed fails."""
+    step = next(s for s in _ci_jobs()["install"]["steps"] if s.get("name") == "install.ps1")
+    code = [l.strip() for l in step["run"].splitlines() if l.strip() and not l.strip().startswith("#")]
+    assert code[-1] == "exit 0", code[-3:]
+
+
 # an install line that names the PyPI package smbf (not ours) instead of a clone or the git URL
 PYPI_SMBF = re.compile(
     r"""(?:pip3?|python -m pip|uv pip|uv tool|pipx)\s+install\s+(?:-[-\w]+\s+)*["']?smbf\b(?![^"']*@\s*git\+)|uvx\s+["']?smbf\b""")

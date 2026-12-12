@@ -114,3 +114,5 @@ jobs:
             python $smbf $m --input (Join-Path $ex "$m.json") | Out-Null
             if ($LASTEXITCODE -ne 3) { Write-Error "$m must exit 3 (skipped)"; exit 1 }
           }
+          # the runner ends a pwsh step with `exit $LASTEXITCODE`, and the last command above exited 3 on purpose (skipped)
+          exit 0

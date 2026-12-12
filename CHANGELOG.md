@@ -342,6 +342,8 @@ Tests
   module, and newer pytest releases call `os.fstat` after the test body to read the captured output.
 - The test of the workflow files reads them without PyYAML (the project uses the standard library only), with a small reader that
   has its own test.
+- A new test checks that the Windows installer step of the CI workflow ends with an explicit `exit 0`: the runner ends a PowerShell step with
+  `exit $LASTEXITCODE`, and the last smoke command exits 3 on purpose (a skipped module), so a step whose every check had passed failed.
 
 Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md).
 
