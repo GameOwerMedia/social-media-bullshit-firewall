@@ -121,7 +121,15 @@ def test_a_file_of_the_run_that_is_not_a_regular_file_is_refused_after_it_is_ope
     class Pipe:
         st_mode = st_mod.S_IFIFO | 0o600
 
-    monkeypatch.setattr(cs.os, "fstat", lambda fd: Pipe())
+    class OsWithAPipe:
+        """The store's own view of `os`, with fstat answering "a pipe". `cs.os` is the one shared os module, so patching fstat on it
+        would also fool the test runner, which calls os.fstat after the test body to read its captured output."""
+        fstat = staticmethod(lambda fd: Pipe())
+
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+    monkeypatch.setattr(cs, "os", OsWithAPipe())
     with pytest.raises(cs.StoreError, match="not a regular file"):
         st.read_json("run.json")
 
