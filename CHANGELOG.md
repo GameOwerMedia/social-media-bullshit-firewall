@@ -340,6 +340,8 @@ Tests
   the post reader, using the real fetcher with only DNS and the connection replaced.
 - The test that shows the store a pipe in the place of a file changes `fstat` only in the store's own view of `os`; it changed the shared
   module, and newer pytest releases call `os.fstat` after the test body to read the captured output.
+- The test of the workflow files reads them without PyYAML (the project uses the standard library only), with a small reader that
+  has its own test.
 
 Credits: ideas from sherlock-project/sherlock and Panniantong/Agent-Reach (both MIT), no code or data copied (NOTICE.md).
 

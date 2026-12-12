@@ -149,27 +149,118 @@ def test_the_scale_in_the_report_and_in_the_code_is_0_to_999():
     assert re.search(r"\*\*BULLSHIT LEVEL: \d{1,3} / 999\*\*", md), md[:300]
 
 
+def _scalar(text):
+    """A one-line YAML value: the quotes of a quoted one removed, the trailing " # comment" of a plain one dropped."""
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return text[1:-1]
+    return re.sub(r"\s+#.*$", "", text)
+
+
+def _workflow_jobs(text):
+    """What the CI test needs from a workflow, read without a YAML library (the project uses the standard library only):
+    {job: {"lines": the lines of the job, "steps": [{"name": ..., "uses": ..., "run": ...}]}}. It reads the shape this repository's
+    own workflow has: jobs at two spaces, steps as "- " items under `steps:`, one-line scalars and `|` block scalars."""
+    lines = text.splitlines()
+    first = lines.index("jobs:") + 1                       # the keys under `on:` also sit at two spaces
+    heads = [(i, m.group(1)) for i, line in enumerate(lines) if i >= first and (m := re.fullmatch(r"  ([\w-]+):\s*", line))]
+    jobs = {}
+    for n, (i, name) in enumerate(heads):
+        body = lines[i + 1:heads[n + 1][0] if n + 1 < len(heads) else len(lines)]
+        steps, key_indent = [], None
+        for j, line in enumerate(body):
+            m = re.fullmatch(r"( *)steps:\s*", line)
+            if m:
+                item = len(m.group(1)) + 2                 # the indent of a "- " item under `steps:`
+                key_indent = item + 2
+                cur = None
+                for line2 in body[j + 1:]:
+                    if line2.strip() == "" or line2.lstrip().startswith("#"):
+                        if cur is not None:
+                            cur.append(line2)
+                        continue
+                    if len(line2) - len(line2.lstrip()) < item:
+                        break                              # back out of `steps:`
+                    if line2[item:item + 2] == "- " and len(line2) - len(line2.lstrip()) == item:
+                        cur = [" " * item + "  " + line2[item + 2:]]
+                        steps.append(cur)
+                    elif cur is not None:
+                        cur.append(line2)
+                break
+        parsed = []
+        for step in steps:
+            out, k = {}, 0
+            while k < len(step):
+                m = re.fullmatch(r" {%d}([\w-]+):\s*(.*)" % key_indent, step[k])
+                k += 1
+                if not m:
+                    continue
+                key, val = m.group(1), m.group(2)
+                if val.strip() in ("|", "|-", ">", ">-"):
+                    block = []
+                    while k < len(step) and (step[k].strip() == "" or len(step[k]) - len(step[k].lstrip()) > key_indent):
+                        block.append(step[k])
+                        k += 1
+                    out[key] = "\n".join(l[key_indent + 2:] for l in block).strip("\n")
+                else:
+                    out[key] = _scalar(val)
+            parsed.append(out)
+        jobs[name] = {"lines": body, "steps": parsed}
+    return jobs
+
+
+def test_the_workflow_reader_reads_names_uses_runs_and_block_runs():
+    sample = (
+        "name: demo\n"
+        "jobs:\n"
+        "  one:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      # a comment between steps\n"
+        "      - uses: actions/checkout@" + "a" * 40 + " # v4\n"
+        "      - name: \"quoted: with a colon\"\n"
+        "        run: echo one # not a comment of the shell\n"
+        "      - name: block\n"
+        "        run: |\n"
+        "          first\n"
+        "\n"
+        "          second # kept\n"
+        "        shell: bash\n"
+        "  two:\n"
+        "    steps:\n"
+        "      - run: tail\n")
+    jobs = _workflow_jobs(sample)
+    assert list(jobs) == ["one", "two"]
+    assert jobs["one"]["steps"][0] == {"uses": "actions/checkout@" + "a" * 40}
+    assert jobs["one"]["steps"][1] == {"name": "quoted: with a colon", "run": "echo one"}
+    assert jobs["one"]["steps"][2] == {"name": "block", "run": "first\n\nsecond # kept", "shell": "bash"}
+    assert jobs["two"]["steps"] == [{"run": "tail"}]
+
+
+def _ci_jobs():
+    return _workflow_jobs((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+
+
 def test_ci_is_lean_pinned_and_fails_when_the_engine_does_not_run():
-    import yaml
-    ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
-    jobs = ci["jobs"]
+    jobs = _ci_jobs()
     assert {"test", "engine", "gitleaks", "install"} <= set(jobs)
-    assert len(jobs["test"]["strategy"]["matrix"]["python"]) <= 2
+    python = re.search(r"^\s*python:\s*\[([^\]]*)\]", "\n".join(jobs["test"]["lines"]), re.M).group(1)
+    assert len([v for v in python.split(",") if v.strip()]) <= 2
     uses = [step["uses"] for job in jobs.values() for step in job["steps"] if "uses" in step]
     assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses), uses  # pinned to a commit
     steps = {step.get("name", ""): step for step in jobs["engine"]["steps"]}
     run = steps["engine smoke test (must run, not skip)"]["run"]
     assert "tests/test_engine_smoke.py" in run and "SKIPPED" in run and "exit 1" in run
     assert "sha256sum -c" in "\n".join(step.get("run", "") for step in jobs["gitleaks"]["steps"])
-    assert not any("macos" in str(job.get("runs-on", "")).lower() or "macos" in str(job.get("strategy", "")).lower() for job in jobs.values())
+    assert not any("macos" in line.lower() for job in jobs.values() for line in job["lines"] if not line.lstrip().startswith("#"))
     runs = [step.get("run", "") for step in jobs["test"]["steps"]]
     assert any("unittest discover -s tests/research" in r for r in runs), "the research set (unittest) must run in CI"
     assert any(r.strip().endswith("pytest -q -rs tests/reach") for r in runs), "the reach set (pytest) must run in CI"
     assert any("--ignore=tests/research" in r and "--ignore=tests/reach" in r for r in runs), "the rest of the suite must run in CI"
     installed = " ".join(step.get("run", "") for step in jobs["install"]["steps"])
     assert installed.count("handle doctor") == 2 and installed.count("read sources") == 2, "both installers must smoke-run the new commands"
-    dependabot = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
-    assert {u["package-ecosystem"] for u in dependabot["updates"]} == {"github-actions", "pip"}
+    dependabot = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    assert set(re.findall(r"^\s*-\s*package-ecosystem:\s*(\S+)", dependabot, re.M)) == {"github-actions", "pip"}
 
 
 # an install line that names the PyPI package smbf (not ours) instead of a clone or the git URL
